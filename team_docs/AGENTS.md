@@ -7,19 +7,19 @@ you have not, then this one.
 
 Audience: our own agents and our teammates' agents. Everything here is English.
 
-## 1. Current state (as of 2026-12-12)
+## 1. Current state (as of 2026-12-15)
 
-**Decisions taken, nothing executed on the GPU yet.** The team runs **Cup Stacking**
+**Integration tested locally. No GPU results recorded here yet.** The team runs **Cup Stacking**
 (`HCIS-CupStacking-SingleArm-v0`, Entry Level) and verifies **Object Poses**
 (`my_specs/cup_stacking/object_pose.ttl`), with Image Augmentations checked as a secondary gate.
 
 | What | State |
 |---|---|
 | Task | **Decided**: Cup Stacking, Entry Level |
-| Verification axis | **Decided**: Object Poses; `image_augmentation.ttl` is a second, optional check |
+| Verification axis | Object Poses is the report axis. The full pipeline checks both poses and lighting before training. |
 | Specs | `my_specs/cup_stacking/object_pose.ttl` and `image_augmentation.ttl`, filled in and locally exercised |
 | Pipeline | `run_entry_cup_stack.sh` runs setup, collection, ingest, verify, training, rollout and compare in one command |
-| GlowsAI | **No instance used yet**: no dataset recorded, no policy trained, no rollout run |
+| GlowsAI | No recorded dataset, trained policy or rollout confirmed. Check team access before the first smoke run. |
 | Report | `report_draft.md` still empty; the pipeline writes a per-run summary to feed sections 2-4 |
 
 Cup Stacking was ranked easiest by the 2026-12-06 analysis (shortest episodes, one grasp, two tracked
@@ -44,7 +44,7 @@ submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NTU CO
 | `README.md` | Human quick start: clone, run the setup script, document index | Written by poeyjeong |
 | `setup_team_env.sh` | Setup automation: conda check, upstream remote, `make install-gen`, optional `make install-sim`, HF and W&B login | Non-interactive flags `--yes --skip-gen --skip-sim --skip-login --load-env`; see section 4 |
 | `run_entry_cup_stack.sh` | **The pipeline**: setup, collection, ingest, verify, training, rollout, compare, and a per-run `summary.md` | `--smoke` proves the chain end to end, `--dry-run` prints every command; Linux + GNU `find` only |
-| `entry_cup_stack_runbook.md` | How to run the pipeline on GlowsAI, what each stage produces, what to paste into the report, troubleshooting | Read this before touching the instance |
+| `entry_cup_stack_runbook.md` | GlowsAI commands, artifacts, report evidence and troubleshooting | Includes how to interpret smoke-run exit codes |
 | `submission_and_requirements.md` | Deadlines, GlowsAI credits, grading weights, zip structure | | |
 | `technical_report_format.md` | The seven mandatory report sections | |
 | `workflow_and_commands.md` | Git rules, HF commands, environment setup, experiment checklist | |
@@ -92,8 +92,9 @@ file sizes. It is idempotent: the PDFs are the source, nothing downstream is edi
    fallback if Diffusion Policy does not fit or trains badly on the RTX 4090.
 4. **GlowsAI credentials**: assigned per team by the TA, delivery channel not yet known.
 5. **Windows path**: not taken; the pipeline targets the Linux GlowsAI instance.
-6. **Git flow**: work goes on `exp/entry-cup-stack`, then a pull request per
-   `workflow_and_commands.md`. The branch was requested directly by the team lead.
+6. **Git flow**. Review `integrate/cup-stacking` against the team fork's `main`. It includes the
+   team change from `exp/entry-cup-stack` on top of the December course fixes. One teammate must
+   approve the pull request before merging.
 
 ## 4. Known gaps and upstream defects
 
@@ -201,19 +202,21 @@ Declaration and constraints:
 - The graded rollout is unaffected: `eval/cup_stacking_eval.py` is untouched and reads its own spawn
   positions and ranges, so the report must still say that rollout uses `eval/` and these values only
   shape the recording.
-- Recorded data now spans the evaluation's start and lighting distribution. Without the spawn-centre
-  change the recording box overlapped only about 60 % of the graded start box, so `store.py compare`
-  would have called most graded runs out-of-distribution by construction.
+- Collection can sample the evaluation's starting positions and lighting ranges. Check the actual
+  distribution of successful demonstrations with `store.py verify` and `store.py compare`.
 - **Sign-off**: the team lead requested this branch and reviewed the change on it. If it is ever
   rejected, reverting the file restores stock recording; the specs' areas must then change to the stock
   boxes (`blue_cup` x 8.90-9.00, y 6.47-6.57; `pink_cup` x 9.09-9.12, y 6.45-6.48) and the lighting
   spec to 4500-5500 / 5300-5900 K, or the dataset cannot meet them.
-- Nothing else in `packages/`, `scripts/`, `eval/`, `specs/` changes. `scripts/rollout.py` carries one
-  upstream commit (`99327bf`, re-render after reset) cherry-picked from `HCIS-lab` so the rollout's
-  first frame is not stale; it is upstream code, not a local patch.
+- This configuration is the only change to course code relative to upstream `60e3e6e`.
+  Course code now sets damping and refreshes camera frames on reset in the shared robot configuration.
+  Keep the upstream version of `scripts/rollout.py` intact.
 
 ## 7. Changelog
 
+- **2026-12-15** — Integrated experiment commit `1589927` onto fork `main` at `3a07169`.
+  The four static control checks, Bash syntax checks, and smoke and full dry runs passed.
+  Documented the expected smoke coverage shortfall in the runbook. No GPU job ran during integration.
 - **2026-12-12** — Task and axis decided (Cup Stacking / Object Poses). Added
   `my_specs/cup_stacking/object_pose.ttl` and `image_augmentation.ttl`, `run_entry_cup_stack.sh`,
   `entry_cup_stack_runbook.md`, the five setup-script fixes, the declared collection-side edit

@@ -35,6 +35,13 @@ must produce):
 bash team_docs/run_entry_cup_stack.sh --smoke --no-wandb
 ```
 
+**Interpreting exit code 1 in smoke mode.** Four attempts cannot provide two successful episodes
+in each of four cells. The script keeps the failed verification status even when the later stages
+finish. Check `outputs/entry_cup_stack/<run>/summary.md` and the stage logs. Confirm that collection,
+ingest, training and rollout succeeded and that comparison produced a report. Only an explicit
+coverage shortfall is expected. Investigate missing artifacts, exceptions or other errors before
+starting a full run. The full run requires both coverage checks to pass by default.
+
 Full Entry-Level pipeline (one command):
 
 ```bash
