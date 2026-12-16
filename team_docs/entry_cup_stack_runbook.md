@@ -9,11 +9,11 @@ Concise operator guide for running the Entry-Level Cup Stacking pipeline on the 
 - **Collection:** Runs the scripted state machine (`scripts/datagen/generate.py`) headless in `.venv-sim` and records successful demonstrations as a LeRobot v3 dataset under `datasets/${HF_USER}/cup-stacking-entry`.
 - **Verification:** Ingests the dataset into `stores/cup-stacking-entry` and checks it against both `.ttl` specs with `scripts/store.py verify`, halting before training if required coverage cells are short.
 - **Training:** Trains a Diffusion Policy (default) on the verified dataset in `.venv` via `lerobot-train` and writes checkpoints to `outputs/train/<run-name>/`.
-- **Rollout & Comparison:** Evaluates the `last/pretrained_model` checkpoint on the unmodified `eval/cup_stacking_eval.py` in `.venv-sim` and compares the resulting rollout log against dataset coverage with `scripts/store.py compare`.
+- **Rollout & Comparison:** Evaluates the selected checkpoint (default `last/pretrained_model`, override with `--checkpoint NAME`) on the unmodified `eval/cup_stacking_eval.py` in `.venv-sim` and compares the resulting rollout log against dataset coverage with `scripts/store.py compare`.
 
 ## 2. Before You Start
 
-1. **GlowsAI instance running:** Linux x86_64 GPU host (RTX 4090 or L40S; RT cores required for Isaac Sim camera rendering) with NVIDIA driver **570+**. Deactivate any active Conda environment first (`conda deactivate`): preflight stops the pipeline when `CONDA_DEFAULT_ENV` is set.
+1. **GlowsAI instance running:** Linux x86_64 GPU host (RTX 4090 or L40S; RT cores required for Isaac Sim camera rendering) with NVIDIA driver **580.65.06+** (580.x; do not use 570.x or 595.x, per `docs/getting_started.md`). Deactivate any active Conda environment first (`conda deactivate`): preflight stops the pipeline when `CONDA_DEFAULT_ENV` is set.
 2. **Host tools on `PATH`:** `git`, `uv`, `ffmpeg`, and `make`.
 3. **Disk space:** At least **~25 GB free** for `.venv-sim` (plus room for recorded videos and checkpoints; 40 GB total recommended).
 4. **Credentials (never committed):** Supply the team's shared `HF_TOKEN` and `WANDB_API_KEY` either as environment variables or in a repository-root `.env` file (`HF_USER=poeyjeong`, `HF_TOKEN=...`, `WANDB_API_KEY=...`). The pipeline loads `.env` itself, so no manual login is needed for a run with `--push` or W&B. If you want the CLIs logged in outside the pipeline, run `bash team_docs/setup_team_env.sh --yes --load-env --skip-gen --skip-sim` **after** `make install-gen` has created `.venv` (the logins need `hf` and `wandb` from that environment; before it exists the script can only skip them). `setup_team_env.sh` keeps `.env` local-only and adds `.env` to `.git/info/exclude`; never edit `.gitignore` or commit tokens.
@@ -42,13 +42,38 @@ ingest, training and rollout succeeded and that comparison produced a report. On
 coverage shortfall is expected. Investigate missing artifacts, exceptions or other errors before
 starting a full run. The full run requires both coverage checks to pass by default.
 
-Full Entry-Level pipeline (one command):
+Full Entry-Level pipeline (one command, Experiment 1 settings):
 
 ```bash
 bash team_docs/run_entry_cup_stack.sh --push
 ```
 
-Useful single-stage overrides: `--stage preflight|setup|collect|verify|train|rollout|compare|all`, `--skip-setup`, `--episodes N`, `--steps N`, `--eval-rounds N`, `--policy diffusion|act`, `--seed N`, `--batch N`, `--steps-eval`, `--dataset-name NAME`, `--resume`, `--run-name <name>`, `--no-wandb`, `--continue-on-verify-fail`. A standalone `--stage rollout` or `--stage compare` needs `--run-name` of an existing training run (and, for compare, `ROLLOUT_LOG=<path>` or a prior rollout in the same run directory).
+**Experiment 2 command (`exp/cup-stack-2`).** 160 collection attempts across 4 parallel envs into a
+fresh dataset (Experimental 1's dataset is preserved), the stricter state-machine success check
+declared in `team_docs/AGENTS.md` §6, 30,000 training steps saving intermediate checkpoints, and 50
+rollout episodes across 4 envs on the same seed-42 starting conditions:
+
+```bash
+bash team_docs/run_entry_cup_stack.sh \
+  --dataset-name cup-stacking-entry-v2 \
+  --run-name exp02-diffusion-160 \
+  --episodes 160 --collect-num-envs 4 --collect-seed 101 \
+  --steps 30000 --batch 8 --steps-eval --train-seed 1000 \
+  --eval-rounds 50 --rollout-num-envs 4 --seed 42 \
+  --push
+```
+
+`--push` runs `hf auth whoami` at the start of the verify stage, after collection; confirm
+`hf auth whoami` succeeds before launching, or drop `--push` and upload manually afterwards.
+
+If `verify` reports a short cell, top up with `--stage collect --resume --episodes 220 --collect-seed 102`
+(or another higher total), then re-run `--stage verify` and confirm `verify.log` says
+`RESULT: coverage spec met` for both specs. Then run `--stage train`, `--stage rollout`,
+`--stage compare` with the same `--run-name`/`--dataset-name`. Intermediate checkpoints are
+`007500`, `015000`, `022500` and `030000`; evaluate a different one with
+`--stage rollout --checkpoint 015000 --run-name exp02-diffusion-160`.
+
+Useful single-stage overrides: `--stage preflight|setup|collect|verify|train|rollout|compare|all`, `--skip-setup`, `--episodes N`, `--steps N`, `--eval-rounds N`, `--policy diffusion|act`, `--seed N`, `--collect-seed N`, `--train-seed N`, `--collect-num-envs N`, `--rollout-num-envs N`, `--checkpoint NAME`, `--batch N`, `--steps-eval`, `--dataset-name NAME`, `--resume`, `--run-name <name>`, `--no-wandb`, `--continue-on-verify-fail`. A standalone `--stage rollout` or `--stage compare` needs `--run-name` of an existing training run (and, for compare, `ROLLOUT_LOG=<path>` or a prior rollout in the same run directory).
 
 ## 4. Stage Table
 
@@ -57,10 +82,17 @@ Useful single-stage overrides: `--stage preflight|setup|collect|verify|train|rol
 | `preflight` | Checks `nvidia-smi`, an inactive Conda env, `git`/`ffmpeg` (plus `make` or `uv` where that stage uses them), `.venv`, `.venv-sim`; prints settings | < 5 s | Console settings block |
 | `setup` | `bash team_docs/setup_team_env.sh --yes --skip-login` | 15–30 min first run (~30 s cached) | `.venv/`, `.venv-sim/`, `outputs/entry_cup_stack/<run>/setup.log` |
 | `collect` | `(source scripts/sim_env.sh && python scripts/datagen/generate.py --task HCIS-CupStacking-SingleArm-v0 --num_demos 40 --num_envs 1 --seed 42 --device cuda --headless --enable_cameras --record --use_lerobot_recorder --lerobot_dataset_repo_id poeyjeong/cup-stacking-entry)` | 8–15 min (40 attempts) | `datasets/poeyjeong/cup-stacking-entry/` (`meta/info.json`, parquet + MP4s), `collect.log` |
-| `verify` | `uv run python scripts/store.py ingest ...` then `store.py verify --store stores/cup-stacking-entry --spec my_specs/cup_stacking/object_pose.ttl my_specs/cup_stacking/image_augmentation.ttl --format text` (+ `hf upload` if `--push`) | 10–30 s | `stores/cup-stacking-entry/findings/`, `stores/cup-stacking-entry/figures/`, `ingest.log`, `verify.log` |
-| `train` | `.venv/bin/lerobot-train --dataset.repo_id=poeyjeong/cup-stacking-entry --dataset.root=datasets/poeyjeong/cup-stacking-entry --policy.type=diffusion --policy.device=cuda --output_dir=outputs/train/<run> --job_name=<run> --policy.repo_id=poeyjeong/cup-stacking-entry-diffusion --policy.push_to_hub=<bool> --batch_size=8 --steps=20000 --wandb.enable=true` | 45–90 min (20k steps, batch 8) | `outputs/train/<run>/checkpoints/last/pretrained_model/`, `train.log` |
-| `rollout` | `(source scripts/sim_env.sh && python scripts/rollout.py --task=eval/cup_stacking_eval.py --policy_type=lerobot-diffusion --policy_checkpoint_path=outputs/train/<run>/checkpoints/last/pretrained_model --device=cuda --enable_cameras --headless --eval_rounds=50 --seed=42)` | 10–20 min (50 rounds) | `outputs/rollout/<timestamp>.jsonl`, `rollout.log` |
+| `verify` | `uv run python scripts/store.py ingest ...` then `store.py verify --store stores/cup-stacking-entry --spec my_specs/cup_stacking/object_pose.ttl my_specs/cup_stacking/image_augmentation.ttl --format text`, then `team_docs/tools/audit_cup_stack_demos.py --dataset datasets/${HF_USER}/<dataset> --format text --strict` (checks each demonstration's last frame against the graded stack criterion; writes `audit.log`), then `hf upload` if `--push` | 10–30 s | `stores/cup-stacking-entry/findings/`, `stores/cup-stacking-entry/figures/`, `ingest.log`, `verify.log`, `audit.log` |
+| `train` | `.venv/bin/lerobot-train --dataset.repo_id=poeyjeong/cup-stacking-entry --dataset.root=datasets/poeyjeong/cup-stacking-entry --policy.type=diffusion --policy.device=cuda --output_dir=outputs/train/<run> --job_name=<run> --policy.repo_id=poeyjeong/cup-stacking-entry-diffusion --policy.push_to_hub=<bool> --batch_size=8 --steps=20000 --seed=1000 --wandb.enable=true` | 45–90 min (20k steps, batch 8) | `outputs/train/<run>/checkpoints/last/pretrained_model/`, `train.log` |
+| `rollout` | `(source scripts/sim_env.sh && python scripts/rollout.py --task=eval/cup_stacking_eval.py --policy_type=lerobot-diffusion --policy_checkpoint_path=outputs/train/<run>/checkpoints/last/pretrained_model --device=cuda --enable_cameras --headless --num_envs=1 --eval_rounds=50 --seed=42)` | 10–20 min (50 rounds) | `outputs/rollout/<timestamp>.jsonl`, `rollout.log` |
 | `compare` | `uv run python scripts/store.py compare --store stores/cup-stacking-entry --spec my_specs/cup_stacking/object_pose.ttl my_specs/cup_stacking/image_augmentation.ttl --rollout-log outputs/rollout/<timestamp>.jsonl --format text` | 10–20 s | `stores/cup-stacking-entry/figures/compare/`, `compare.log`, `outputs/entry_cup_stack/<run>/summary.md` |
+
+Experiment 1 observed wall clock on the L40S (46 GB), 40 attempts, one collection env: collection
+46 min, ingest + verify 9 s, training 51 min at 20,000 steps/batch 8, rollout about 2 min per
+round (50 rounds ≈ 1.7 h, plus model load). Experiment 2's four collection and rollout envs are
+there to cut those two stages; expect roughly 1–1.5 h collection and 30–50 min rollout, measured
+rather than promised. The rollout log records `num_envs`, and episode ids (hence seeded starting
+conditions) are the same 0–49 sequence whatever the env count.
 
 ## 5. What to Paste into the Report
 
@@ -83,7 +115,7 @@ the verdicts parsed from `verify.log` and `compare.log`, then pull exact evidenc
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| No GPU / `nvidia-smi` empty or missing | Running on a CPU host or driver not loaded | Switch to the GlowsAI GPU instance (driver 570+); use `--dry-run` locally to inspect commands without a GPU. |
+| No GPU / `nvidia-smi` empty or missing | Running on a CPU host or driver not loaded | Switch to the GlowsAI GPU instance (driver 580.65.06+); use `--dry-run` locally to inspect commands without a GPU. |
 | `ffmpeg` missing | System package not installed | Run `sudo apt-get update && sudo apt-get install -y ffmpeg` on Ubuntu, then rerun. |
 | `.venv-sim` missing | Simulator environment not built yet (or `--skip-setup` used too early) | Run `make install-sim` (or rerun without `--skip-setup`); requires ~25 GB free disk space. |
 | Dataset directory empty or `meta/info.json` missing after `collect` | State machine recorded zero successful episodes (`--num_demos` counts attempts, and only succeeded episodes are exported) | Inspect `[Data Usage]` lines in `outputs/entry_cup_stack/<run>/collect.log`, verify GPU/camera rendering, and raise `--episodes` (e.g., `--episodes 60`). |
@@ -96,4 +128,6 @@ the verdicts parsed from `verify.log` and `compare.log`, then pull exact evidenc
 
 - **No `--json` from `store.py` in this pipeline:** `verify --json` and `compare --json` crash on any `image_augmentation` spec (`TypeError: Object of type Decimal is not JSON serializable`, an upstream defect in the read-only `scripts/store.py`). The pipeline reads the plain-text reports instead; do not add `--json` back without fixing the course script first.
 - **Declared collection-side randomization edit:** The cup-stacking task configuration (`packages/simulator/src/simulator/tasks/cup_stacking/cup_stacking_env_cfg.py`) was edited to align collection-side object-position and lighting randomization with the evaluation box. This edit is declared in `team_docs/AGENTS.md` and **must be disclosed in the report**, noting that rollout evaluation still runs against the unmodified `eval/cup_stacking_eval.py`.
+- **Declared collection-side state-machine edit:** `packages/simulator/src/simulator/datagen/state_machine/cup_stacking.py` now judges a demonstration successful with the graded criterion (|dx|, |dy| ≤ 0.02 m, 0.08 ≤ dz ≤ 0.10 m) instead of ±0.05 m x/y with no z check. Declared in `team_docs/AGENTS.md` §6; `eval/` is untouched.
+- **Strict demo audit (`team_docs/tools/audit_cup_stack_demos.py`)**: after `verify`, the pipeline reads the last recorded frame of every demonstration (`object_position.blue_cup` minus `object_position.pink_cup`) and reports whether the finished stack satisfies the graded criterion. It is CPU-only, reads parquet only, exits 1 under `--strict` if any demonstration fails, and is a warning (not a gate) inside the pipeline.
 - **Coverage is a diagnostic, not a performance claim:** Passing `store.py verify` (or high in-distribution coverage in `store.py compare`) only establishes that recorded demonstrations covered the specified pose and lighting bins. It does not guarantee high policy success rate or generalization outside the covered ranges.
