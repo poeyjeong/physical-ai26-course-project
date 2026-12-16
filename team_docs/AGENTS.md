@@ -7,9 +7,9 @@ you have not, then this one.
 
 Audience: our own agents and our teammates' agents. Everything here is English.
 
-## 1. Current state (as of 2026-12-15)
+## 1. Current state (as of 2026-12-16)
 
-**Integration tested locally. No GPU results recorded here yet.** The team runs **Cup Stacking**
+**[Experiment 1](experiments/experiment_01/results.md) completed on GlowsAI.** The team runs **Cup Stacking**
 (`HCIS-CupStacking-SingleArm-v0`, Entry Level) and verifies **Object Poses**
 (`my_specs/cup_stacking/object_pose.ttl`), with Image Augmentations checked as a secondary gate.
 
@@ -17,9 +17,10 @@ Audience: our own agents and our teammates' agents. Everything here is English.
 |---|---|
 | Task | **Decided**: Cup Stacking, Entry Level |
 | Verification axis | Object Poses is the report axis. The full pipeline checks both poses and lighting before training. |
-| Specs | `my_specs/cup_stacking/object_pose.ttl` and `image_augmentation.ttl`, filled in and locally exercised |
+| Specs | Experiment 1 passed lighting (4/4). Pose coverage fell short for the blue cup (3/4). The pink cup passed (4/4). |
 | Pipeline | `run_entry_cup_stack.sh` runs setup, collection, ingest, verify, training, rollout and compare in one command |
-| GlowsAI | No recorded dataset, trained policy or rollout confirmed. Check team access before the first smoke run. |
+| GlowsAI | L40S baseline at `aaa5267`. The collector saved 24/40 attempts. Diffusion Policy succeeded in 11/50 trials after 20,000 updates. |
+| Next experiment | Preserve the baseline. Recheck the missing blue-cup cell and investigate failures in covered cells. See [difficulties and resolutions](experiments/experiment_01/results.md#difficulties-and-resolutions). |
 | Report | `report_draft.md` still empty; the pipeline writes a per-run summary to feed sections 2-4 |
 
 Cup Stacking was ranked easiest by the 2026-12-06 analysis (shortest episodes, one grasp, two tracked
@@ -33,8 +34,7 @@ coverage spec on it is reachable at recording time and directly comparable with 
 | Cutlery Arrangement | `HCIS-CutleryArrangement-SingleArm-v0` | `plate`, `fork`, `knife` | fork and knife each inside a 10x10 cm square centred 12 cm from the plate centre, fork at smaller x | 40 s |
 | Toy Blocks Collection | `HCIS-ToyBlocksCollection-SingleArm-v0` | `green_block`, `blue_block`, `red_block`, `storage_box` | every block inside the storage-box footprint shrunk by 1 cm per side, 0-11 cm above the box bottom | 60 s |
 
-Also unchanged: GlowsAI account credentials arrive from the TA, so the GPU steps wait for them. The
-submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NTU COOL.
+The submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NTU COOL.
 
 ## 2. Files
 
@@ -45,6 +45,11 @@ submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NTU CO
 | `setup_team_env.sh` | Setup automation: conda check, upstream remote, `make install-gen`, optional `make install-sim`, HF and W&B login | Non-interactive flags `--yes --skip-gen --skip-sim --skip-login --load-env`; see section 4 |
 | `run_entry_cup_stack.sh` | **The pipeline**: setup, collection, ingest, verify, training, rollout, compare, and a per-run `summary.md` | `--smoke` proves the chain end to end, `--dry-run` prints every command; Linux + GNU `find` only |
 | `entry_cup_stack_runbook.md` | GlowsAI commands, artifacts, report evidence and troubleshooting | Includes how to interpret smoke-run exit codes |
+| [`experiments/experiment_01/results.md`](experiments/experiment_01/results.md) | Baseline settings, outcomes, difficulties, fixes, open questions and evidence locations | Run `exp01-diffusion-40` |
+| `experiments/experiment_01/training_loss.png` | Training loss from 100 logged intervals of 200 updates | Logarithmic loss axis |
+| `experiments/experiment_01/blue_cup_coverage.png` | Blue-cup coverage and success by starting cell | Course comparison figure |
+| `experiments/experiment_01/pink_cup_coverage.png` | Pink-cup coverage and success by starting cell | Course comparison figure |
+| `experiments/experiment_01/lighting_coverage.png` | Light intensity and colour temperature coverage and success | Course comparison figure |
 | `submission_and_requirements.md` | Deadlines, GlowsAI credits, grading weights, zip structure | | |
 | `technical_report_format.md` | The seven mandatory report sections | |
 | `workflow_and_commands.md` | Git rules, HF commands, environment setup, experiment checklist | |
@@ -90,11 +95,11 @@ file sizes. It is idempotent: the PDFs are the source, nothing downstream is edi
    verified in the same run but is not the axis the report argues from.
 3. **Policy**: Diffusion Policy (`--policy.type=diffusion`) is the pipeline default. ACT is the
    fallback if Diffusion Policy does not fit or trains badly on the RTX 4090.
-4. **GlowsAI credentials**: assigned per team by the TA, delivery channel not yet known.
-5. **Windows path**: not taken; the pipeline targets the Linux GlowsAI instance.
-6. **Git flow**. Review `integrate/cup-stacking` against the team fork's `main`. It includes the
-   team change from `exp/entry-cup-stack` on top of the December course fixes. One teammate must
-   approve the pull request before merging.
+4. **GlowsAI**. The team used the TA account for the L40S baseline. Coordinate before starting
+   another instance and record its credit usage before release.
+5. **Windows path**. Local inspection and documentation only. GPU runs use Linux on GlowsAI.
+6. **Git flow**. The integration merged into the team fork in PR #1 at `aaa5267`. Open subsequent
+   pull requests against the team fork and obtain one teammate's approval before merging.
 
 ## 4. Known gaps and upstream defects
 
@@ -214,6 +219,8 @@ Declaration and constraints:
 
 ## 7. Changelog
 
+- **2026-12-16** — Added the Experiment 1 record, training loss curve and three comparison
+  figures. Documented the failed pose requirement, comparison retry and outstanding report evidence.
 - **2026-12-15** — Integrated experiment commit `1589927` onto fork `main` at `3a07169`.
   The four static control checks, Bash syntax checks, and smoke and full dry runs passed.
   Documented the expected smoke coverage shortfall in the runbook. No GPU job ran during integration.
@@ -234,6 +241,9 @@ Declaration and constraints:
 
 ## 8. Conventions
 
+- For each experiment, record the operator, settings, actual counts, GPU time and credits.
+  For each difficulty, note the symptom, action, evidence and status while the run is fresh.
+  Keep stage summaries separately because the runner rewrites `summary.md` for a reused run name.
 - English in every file, commit message, and code comment.
 - No secrets: nothing pasted into a file, nothing committed. The shared HF token and W&B key travel
   through private chat only, or through a repo-root `.env` that `.git/info/exclude` ignores.
