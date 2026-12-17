@@ -7,13 +7,11 @@ you have not, then this one.
 
 Audience: our own agents and our teammates' agents. Everything here is English.
 
-## 1. Current state (as of 2026-12-16)
+## 1. Current state (as of 2026-12-17)
 
-**[Experiment 1](experiments/experiment_01/results.md) completed on GlowsAI.** Branch
-`exp/cup-stack-2` prepares [Experiment 2](experiments/experiment_02/plan.md): the collector's
-success check now matches the graded criterion, and the pipeline supports parallel collection and
-rollout envs, an explicit training seed and checkpoint selection. Experiment 2 has not been run.
-The team runs **Cup Stacking**
+**Experiments 1 and 2 are complete on GlowsAI.** [Experiment 1](experiments/experiment_01/results.md)
+set the 22% baseline; [Experiment 2](experiments/experiment_02/results.md) raised rollout success
+to 21/50 (42%) with 84 graded-valid demonstrations. The team runs **Cup Stacking**
 (`HCIS-CupStacking-SingleArm-v0`, Entry Level) and verifies **Object Poses**
 (`my_specs/cup_stacking/object_pose.ttl`), with Image Augmentations checked as a secondary gate.
 
@@ -21,10 +19,10 @@ The team runs **Cup Stacking**
 |---|---|
 | Task | **Decided**: Cup Stacking, Entry Level |
 | Verification axis | Object Poses is the report axis. The full pipeline checks both poses and lighting before training. |
-| Specs | Experiment 1 passed lighting (4/4). Pose coverage fell short for the blue cup (3/4). The pink cup passed (4/4). |
+| Specs | Experiment 2 passed both specs: blue 4/4, pink 4/4, lighting 4/4. Experiment 1 passed lighting (4/4) and pink (4/4) but the blue cup reached only 3/4. |
 | Pipeline | `run_entry_cup_stack.sh` runs setup, collection, ingest, verify, training, rollout and compare in one command |
-| GlowsAI | L40S baseline at `aaa5267`. The collector saved 24/40 attempts. Diffusion Policy succeeded in 11/50 trials after 20,000 updates. |
-| Experiment 2 | Prepared on `exp/cup-stack-2`: graded-criterion demo check, 160 attempts with 4 envs, 30,000 steps with checkpoints, 4-env rollout. See [plan](experiments/experiment_02/plan.md). |
+| GlowsAI | Experiment 1 baseline at `aaa5267`: 24/40 attempts saved, 11/50 rollout success. Experiment 2 at `31d0c66`: 84/160 attempts saved, 21/50 rollout success, 30,000 training steps. |
+| Experiment 2 | Complete on `exp/cup-stack-2`; 84/84 demos graded-valid, 160 attempts with 4 envs, 30,000 steps, 50 rollouts in 4 envs. See [results](experiments/experiment_02/results.md). |
 | Report | `report_draft.md` still empty; the pipeline writes a per-run summary to feed sections 2-4 |
 
 Cup Stacking was ranked easiest by the 2026-12-06 analysis (shortest episodes, one grasp, two tracked
@@ -54,7 +52,13 @@ The submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NT
 | `experiments/experiment_01/blue_cup_coverage.png` | Blue-cup coverage and success by starting cell | Course comparison figure |
 | `experiments/experiment_01/pink_cup_coverage.png` | Pink-cup coverage and success by starting cell | Course comparison figure |
 | `experiments/experiment_01/lighting_coverage.png` | Light intensity and colour temperature coverage and success | Course comparison figure |
-| [`experiments/experiment_02/plan.md`](experiments/experiment_02/plan.md) | Experiment 2 protocol: hypotheses, changes, command, expected cost, success criteria | Prepared on `exp/cup-stack-2`, not run yet |
+| [`experiments/experiment_02/plan.md`](experiments/experiment_02/plan.md) | Experiment 2 protocol: hypotheses, changes, command, expected cost, success criteria | Prepared on `exp/cup-stack-2`; run completed 2026-12-17 |
+| [`experiments/experiment_02/results.md`](experiments/experiment_02/results.md) | Experiment 2 settings, outcomes, comparison with Experiment 1, difficulties and evidence | Run `exp02-diffusion-160`; 21/50 rollout success |
+| `experiments/experiment_02/training_loss.png` | Training loss from 150 logged intervals of 200 updates | Logarithmic loss axis |
+| `experiments/experiment_02/blue_cup_coverage.png` | Blue-cup coverage and success by starting cell | Course comparison figure |
+| `experiments/experiment_02/pink_cup_coverage.png` | Pink-cup coverage and success by starting cell | Course comparison figure |
+| `experiments/experiment_02/lighting_coverage.png` | Light intensity and colour temperature coverage and success | Course comparison figure |
+| `experiments/experiment_02/train_config.json` | Copy of the training configuration for `exp02-diffusion-160` | From the final checkpoint |
 | `tools/audit_cup_stack_demos.py` | CPU audit of each demonstration's final stack against the graded criterion (last-frame `object_position.*`) | Runs after `verify`, writes `audit.log`; `--strict` exits 1 on any invalid demo |
 | `submission_and_requirements.md` | Deadlines, GlowsAI credits, grading weights, zip structure | | |
 | `technical_report_format.md` | The seven mandatory report sections | |
@@ -251,6 +255,11 @@ section 5.4.3 and follows the same declaration rule as the task-config edit abov
 
 ## 7. Changelog
 
+- **2026-12-17** — Experiment 2 completed on GlowsAI: 160 attempts yielded 84 graded-valid
+  demonstrations, both coverage specs passed, and the 30,000-step Diffusion Policy (final loss 0.004)
+  reached 21/50 rollout success (42%) vs 11/50 (22%) in Experiment 1. Added
+  `experiments/experiment_02/results.md`, `training_loss.png`, three comparison figures and
+  `train_config.json`.
 - **2026-12-16** — Branch `exp/cup-stack-2` prepared for Experiment 2: aligned the state-machine
   success check with the graded criterion, added `--collect-num-envs`, `--rollout-num-envs`,
   `--collect-seed`, `--train-seed`, `--checkpoint`, explicit `--seed` to `lerobot-train`, unbuffered

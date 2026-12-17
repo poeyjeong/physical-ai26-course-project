@@ -1,6 +1,6 @@
 # Experiment 2 · Cup Stacking, data scaling and graded-valid demonstrations
 
-**Branch:** `exp/cup-stack-2` (base `main` @ `1a9493a`) · Prepared 2026-12-16 · Not yet run.
+**Branch:** `exp/cup-stack-2` (base `main` @ `1a9493a`) · Prepared 2026-12-16 · Run completed 2026-12-17; see [`results.md`](results.md).
 
 Experiment 1 produced 24 successful demonstrations from 40 attempts and a Diffusion Policy that
 stacked the cups in 11/50 rollouts (22%). This plan records what Experiment 2 changes and why,
