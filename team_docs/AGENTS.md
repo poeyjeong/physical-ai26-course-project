@@ -257,9 +257,10 @@ section 5.4.3 and follows the same declaration rule as the task-config edit abov
 
 - **2026-12-17** — Experiment 2 completed on GlowsAI: 160 attempts yielded 84 graded-valid
   demonstrations, both coverage specs passed, and the 30,000-step Diffusion Policy (final loss 0.004)
-  reached 21/50 rollout success (42%) vs 11/50 (22%) in Experiment 1. Added
-  `experiments/experiment_02/results.md`, `training_loss.png`, three comparison figures and
-  `train_config.json`.
+  reached 21/50 rollout success (42%) vs 11/50 (22%) in Experiment 1. Checkpoint sweep on
+  the same 50 seed-42 starts: 0/50 at 7,500, 15,000 and 22,500 updates, 21/50 at 30,000.
+  Added `experiments/experiment_02/results.md`, `training_loss.png`, three comparison figures
+  and `train_config.json`.
 - **2026-12-16** — Branch `exp/cup-stack-2` prepared for Experiment 2: aligned the state-machine
   success check with the graded criterion, added `--collect-num-envs`, `--rollout-num-envs`,
   `--collect-seed`, `--train-seed`, `--checkpoint`, explicit `--seed` to `lerobot-train`, unbuffered

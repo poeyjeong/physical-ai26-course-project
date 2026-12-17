@@ -43,9 +43,19 @@ axis and 8–10 cm above it.
 The curve uses all 150 interval averages in `train.log`, rounded to three decimals and
 logged every 200 steps. Loss fell to 0.023 at step 5,000, 0.012 at step 15,000 and 0.004
 at step 30,000. W&B logging was disabled for this run (`--no-wandb`), so these values come
-from `train.log`. Training loss measures the model's fit to demonstrations. We evaluated
-only the final checkpoint; the intermediate checkpoints saved every 7,500 updates were not
-rolled out, so we cannot tell which training step yielded the highest stacking success.
+from `train.log`. Training loss measures the model's fit to demonstrations.
+
+The intermediate checkpoints saved every 7,500 updates were rolled out on the same 50
+seed-42 starts: success was 0/50 at 7,500, 15,000 and 22,500 steps, then 21/50 at
+30,000. Loss at 22,500 updates was already 0.006 yet no trial succeeded, so loss alone
+did not indicate when the policy became usable.
+
+| Checkpoint | Rollout success |
+|---|---:|
+| `007500` | 0/50 |
+| `015000` | 0/50 |
+| `022500` | 0/50 |
+| `030000` (`last`) | 21/50 |
 
 ## Coverage and outcomes
 
@@ -137,8 +147,8 @@ together; the data cannot separate their effects.
 
 ## Follow-up
 
-1. Roll out `007500`, `015000` and `022500` on the same 50 seed-42 starts to see whether a
-   mid-training checkpoint beats the final one.
+1. Repeat one intermediate-checkpoint rollout with a second seed to confirm the sharp jump
+   between 22,500 and 30,000 updates.
 2. Run the strict demo audit on the archived Experiment 1 dataset to measure how many of its
    24 demonstrations were graded-valid (needs the downloaded archive).
 3. The blue lower-right cell (1, 0) and the pink y < 6.48 split still fail disproportionately.
