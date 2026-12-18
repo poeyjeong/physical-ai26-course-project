@@ -38,6 +38,7 @@ CHECKPOINT="last"
 
 START_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 ROLLOUT_LOG="${ROLLOUT_LOG:-}"
+COMPARE_LOG=""
 COMPARE_VERDICT=""
 PIPELINE_FAILED=0
 VERIFY_FAILED=0
@@ -70,8 +71,8 @@ Options:
   --train-seed N            Training seed passed to lerobot-train (default: 1000)
   --collect-num-envs N      Parallel environments for collection (default: 1)
   --rollout-num-envs N      Parallel environments for rollout (default: 1)
-  --checkpoint NAME         Checkpoint name under outputs/train/<run>/checkpoints/
-                            for --stage rollout (default: last)
+  --checkpoint SPEC         Checkpoint(s) for rollout/compare: NAME, NAME,NAME,
+                            or all (default: last)
   --batch N                 Training batch size (default: 8)
   --smoke                   Quick wiring check (episodes=4, steps=200, eval-rounds=3;
                             appends -smoke to dataset and policy names, forces
@@ -384,6 +385,84 @@ run_sim() {
     set -e
     record_stage "$stage" "$display_cmd" "$rc"
     return "$rc"
+}
+
+checkpoint_tag() {
+    local name="$1"
+    local safe="${name//[^A-Za-z0-9_.-]/_}"
+    printf '%s_seed%s' "$safe" "$SEED"
+}
+
+resolve_checkpoints() {
+    local ckpt_root="outputs/train/${RUN_NAME}/checkpoints"
+    CKPT_NAMES=()
+    CKPT_PATHS=()
+    if [[ "$CHECKPOINT" == "all" ]]; then
+        if [[ -d "$ckpt_root" ]]; then
+            local nm
+            while IFS= read -r nm; do
+                if [[ -n "$nm" ]]; then
+                    CKPT_NAMES+=("$nm")
+                fi
+            done < <(find "$ckpt_root" -mindepth 1 -maxdepth 1 -type d ! -name last -printf '%f\n' 2>/dev/null | sort -V)
+        elif [[ "$DRY_RUN" -eq 1 ]]; then
+            CKPT_NAMES+=("all")
+        else
+            log_error "No checkpoints directory found at ${ckpt_root}; pass --run-name of an existing training run."
+            return 1
+        fi
+    else
+        local -a requested=()
+        IFS=',' read -r -a requested <<< "$CHECKPOINT"
+        local raw
+        for raw in "${requested[@]}"; do
+            raw="${raw//[[:space:]]/}"
+            if [[ -n "$raw" ]]; then
+                CKPT_NAMES+=("$raw")
+            fi
+        done
+        if [[ "${#CKPT_NAMES[@]}" -eq 0 ]]; then
+            log_error "Option --checkpoint needs at least one checkpoint name (or 'all')."
+            return 1
+        fi
+    fi
+    local name
+    for name in "${CKPT_NAMES[@]}"; do
+        if [[ "$name" == "all" ]]; then
+            CKPT_PATHS+=("${ckpt_root}/<step>/pretrained_model")
+        else
+            CKPT_PATHS+=("${ckpt_root}/${name}/pretrained_model")
+        fi
+    done
+    return 0
+}
+
+is_legacy_single_checkpoint() {
+    [[ "${#CKPT_NAMES[@]}" -eq 1 && "${CKPT_NAMES[0]}" == "last" && "$SEED" == "42" ]]
+}
+
+lookup_rollout_log() {
+    local name="$1" seed="$2" tsv="${RUN_DIR}/rollout_logs.tsv"
+    [[ -f "$tsv" ]] || return 1
+    local found
+    found="$(awk -F '\t' -v n="$name" -v s="$seed" 'NR > 1 && $1 == n && $2 == s {value = $3} END {if (value != "") print value}' "$tsv")"
+    if [[ -n "$found" ]]; then
+        printf '%s\n' "$found"
+        return 0
+    fi
+    return 1
+}
+
+legacy_rollout_log_from_log() {
+    local logfile="${RUN_DIR}/rollout.log"
+    [[ -f "$logfile" ]] || return 1
+    local path
+    path="$(grep -a 'per-episode log written to ' "$logfile" | tail -n 1 | sed -E 's/.*per-episode log written to ([^ ;]+).*/\1/')"
+    if [[ -n "$path" && -f "$path" ]]; then
+        printf '%s\n' "$path"
+        return 0
+    fi
+    return 1
 }
 
 summarize_verify_log() {
@@ -775,55 +854,87 @@ stage_train() {
 }
 
 stage_rollout() {
-    init_stage_log "rollout"
+    resolve_checkpoints || return 1
 
-    local checkpoint_path="outputs/train/${RUN_NAME}/checkpoints/${CHECKPOINT}/pretrained_model"
-    local marker_file="${RUN_DIR}/.rollout_start_marker"
-
-    if [[ "$DRY_RUN" -eq 0 && ! -d "$checkpoint_path" ]]; then
-        log_error "Checkpoint directory not found: ${checkpoint_path}"
-        log_error "A standalone --stage rollout needs the --run-name of an existing training run."
-        record_stage "rollout" "guard ${checkpoint_path} exists" 1
-        return 1
+    local legacy=0
+    if is_legacy_single_checkpoint; then
+        legacy=1
     fi
 
-    if [[ "$DRY_RUN" -eq 0 ]]; then
-        touch "$marker_file"
-    fi
+    local i n name path tag label marker_file newest_log final_line
+    n="${#CKPT_NAMES[@]}"
+    for ((i = 0; i < n; i++)); do
+        name="${CKPT_NAMES[$i]}"
+        path="${CKPT_PATHS[$i]}"
+        if [[ "$legacy" -eq 1 ]]; then
+            label="rollout"
+            marker_file="${RUN_DIR}/.rollout_start_marker"
+        else
+            tag="$(checkpoint_tag "$name")"
+            label="rollout_${tag}"
+            marker_file="${RUN_DIR}/.rollout_start_marker_${tag}"
+        fi
 
-    if ! run_sim rollout python scripts/rollout.py \
-        --task=eval/cup_stacking_eval.py --policy_type="lerobot-${POLICY}" \
-        --policy_checkpoint_path="${checkpoint_path}" \
-        --device=cuda --enable_cameras --headless \
-        --num_envs="${ROLLOUT_NUM_ENVS}" \
-        --eval_rounds="${EVAL_ROUNDS}" --seed="${SEED}"; then
+        init_stage_log "$label"
+
+        if [[ "$DRY_RUN" -eq 0 && ! -d "$path" ]]; then
+            log_error "Checkpoint directory not found: ${path}"
+            log_error "A standalone --stage rollout needs the --run-name of an existing training run and a checkpoint name under outputs/train/<run-name>/checkpoints/ (or 'all')."
+            record_stage "$label" "guard ${path} exists" 1
+            return 1
+        fi
+
+        if [[ "$DRY_RUN" -eq 0 ]]; then
+            touch "$marker_file"
+        fi
+
+        if ! run_sim "$label" python scripts/rollout.py \
+            --task=eval/cup_stacking_eval.py --policy_type="lerobot-${POLICY}" \
+            --policy_checkpoint_path="$path" \
+            --device=cuda --enable_cameras --headless \
+            --num_envs="${ROLLOUT_NUM_ENVS}" \
+            --eval_rounds="${EVAL_ROUNDS}" --seed="${SEED}"; then
+            rm -f -- "$marker_file"
+            return 1
+        fi
+
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+            export ROLLOUT_LOG="outputs/rollout/<timestamp>.jsonl"
+            printf '[DRY-RUN][rollout] export ROLLOUT_LOG=%s (newest outputs/rollout/*.jsonl after start marker)\n' "$ROLLOUT_LOG"
+            continue
+        fi
+
+        newest_log=""
+        if [[ -d outputs/rollout ]]; then
+            newest_log="$(
+                find outputs/rollout -maxdepth 1 -type f -name '*.jsonl' -newer "$marker_file" \
+                    -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-
+            )"
+        fi
         rm -f -- "$marker_file"
-        return 1
-    fi
 
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-        export ROLLOUT_LOG="outputs/rollout/<timestamp>.jsonl"
-        printf '[DRY-RUN][rollout] export ROLLOUT_LOG=%s (newest outputs/rollout/*.jsonl after start marker)\n' "$ROLLOUT_LOG"
-        return 0
-    fi
+        if [[ -z "$newest_log" ]]; then
+            log_error "Rollout for checkpoint ${name} completed, but no new outputs/rollout/*.jsonl appeared after start."
+            record_stage "$label" "locate rollout log" 1
+            return 1
+        fi
 
-    local newest_log=""
-    if [[ -d "outputs/rollout" ]]; then
-        newest_log="$(
-            find outputs/rollout -maxdepth 1 -type f -name '*.jsonl' -newer "$marker_file" \
-                -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-
-        )"
-    fi
-    rm -f -- "$marker_file"
+        export ROLLOUT_LOG="$newest_log"
+        log_info "Detected rollout log (checkpoint ${name}, seed ${SEED}): ${ROLLOUT_LOG}"
 
-    if [[ -z "$newest_log" ]]; then
-        log_error "Rollout completed, but no new outputs/rollout/*.jsonl log appeared after start."
-        record_stage "rollout" "locate rollout log" 1
-        return 1
-    fi
+        final_line="$(grep -a 'Final success rate' "${RUN_DIR}/${label}.log" | tail -n 1 || true)"
+        if [[ -n "$final_line" ]]; then
+            final_line="${final_line#*Final success rate: }"
+            log_info "Rollout result (checkpoint ${name}, seed ${SEED}): ${final_line}"
+        else
+            final_line="not found"
+        fi
 
-    export ROLLOUT_LOG="$newest_log"
-    log_info "Detected rollout log: ${ROLLOUT_LOG}"
+        if [[ ! -f "${RUN_DIR}/rollout_logs.tsv" ]]; then
+            printf 'checkpoint\tseed\trollout_log\tfinal_success\n' > "${RUN_DIR}/rollout_logs.tsv"
+        fi
+        printf '%s\t%s\t%s\t%s\n' "$name" "$SEED" "$newest_log" "$final_line" >> "${RUN_DIR}/rollout_logs.tsv"
+    done
     return 0
 }
 
@@ -834,7 +945,7 @@ summarize_compare_log() {
         return 0
     fi
     awk '
-        /^\[RUN\]\[compare\]/ {
+        /^\[RUN\]\[compare/ {
             out = ""
             pending = 0
             next
@@ -897,40 +1008,72 @@ summarize_compare_log() {
 }
 
 stage_compare() {
-    init_stage_log "compare"
+    resolve_checkpoints || return 1
 
-    local rollout_log="${ROLLOUT_LOG}"
+    local legacy=0
+    if is_legacy_single_checkpoint; then
+        legacy=1
+    fi
 
-    if [[ -z "$rollout_log" ]]; then
-        if [[ "$DRY_RUN" -eq 1 ]]; then
+    local i n name tag label rollout_log compare_log verdict
+    n="${#CKPT_NAMES[@]}"
+    COMPARE_VERDICT=""
+    COMPARE_LOG=""
+
+    for ((i = 0; i < n; i++)); do
+        name="${CKPT_NAMES[$i]}"
+        if [[ "$legacy" -eq 1 ]]; then
+            label="compare"
+        else
+            tag="$(checkpoint_tag "$name")"
+            label="compare_${tag}"
+        fi
+        init_stage_log "$label"
+
+        rollout_log=""
+        if rollout_log="$(lookup_rollout_log "$name" "$SEED")"; then
+            :
+        elif [[ -n "$ROLLOUT_LOG" ]]; then
+            rollout_log="$ROLLOUT_LOG"
+        elif [[ "$DRY_RUN" -eq 1 ]]; then
             rollout_log="outputs/rollout/<timestamp>.jsonl"
-        elif [[ -d "outputs/rollout" ]]; then
+        elif [[ "$legacy" -eq 1 ]] && rollout_log="$(legacy_rollout_log_from_log)"; then
+            :
+        elif [[ "$legacy" -eq 1 && -d outputs/rollout ]]; then
             rollout_log="$(
                 find outputs/rollout -maxdepth 1 -type f -name '*.jsonl' \
                     -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-
             )"
         fi
-    fi
 
-    if [[ -z "$rollout_log" ]]; then
-        log_error "No rollout log found. Run --stage rollout first or export ROLLOUT_LOG=<path>."
-        record_stage "compare" "locate rollout log" 1
-        return 1
-    fi
+        if [[ -z "$rollout_log" ]]; then
+            log_error "No rollout log found for checkpoint ${name} (seed ${SEED}). Run --stage rollout with the same checkpoint/seed first or export ROLLOUT_LOG=<path>."
+            record_stage "$label" "locate rollout log" 1
+            return 1
+        fi
 
-    export ROLLOUT_LOG="$rollout_log"
-    # Omit --json: upstream store.py compare crashes on Decimal fields from lighting TTL specs.
-    if ! run compare uv run python scripts/store.py compare \
-        --store "stores/${DATASET_NAME}" \
-        --spec my_specs/cup_stacking/object_pose.ttl my_specs/cup_stacking/image_augmentation.ttl \
-        --rollout-log "${ROLLOUT_LOG}" --format text; then
-        return 1
-    fi
+        export ROLLOUT_LOG="$rollout_log"
+        # Omit --json: upstream store.py compare crashes on Decimal fields from lighting TTL specs.
+        if ! run "$label" uv run python scripts/store.py compare \
+            --store "stores/${DATASET_NAME}" \
+            --spec my_specs/cup_stacking/object_pose.ttl my_specs/cup_stacking/image_augmentation.ttl \
+            --rollout-log "${ROLLOUT_LOG}" --format text; then
+            return 1
+        fi
 
-    if [[ "$DRY_RUN" -eq 0 ]]; then
-        COMPARE_VERDICT="$(summarize_compare_log "${RUN_DIR}/compare.log")"
-        log_info "Compare summary: ${COMPARE_VERDICT}"
-    fi
+        if [[ "$DRY_RUN" -eq 0 ]]; then
+            compare_log="${RUN_DIR}/${label}.log"
+            COMPARE_LOG="$compare_log"
+            verdict="$(summarize_compare_log "$compare_log")"
+            COMPARE_VERDICT="$verdict"
+            log_info "Compare summary (checkpoint ${name}, seed ${SEED}): ${verdict}"
+            if [[ ! -f "${RUN_DIR}/compare_results.tsv" ]]; then
+                printf 'checkpoint\tseed\tcompare_log\tverdict\n' > "${RUN_DIR}/compare_results.tsv"
+            fi
+            printf '%s\t%s\t%s\t%s\n' "$name" "$SEED" "$compare_log" "$verdict" >> "${RUN_DIR}/compare_results.tsv"
+        fi
+    done
+    return 0
 }
 
 write_summary() {
@@ -958,7 +1101,7 @@ write_summary() {
     local dataset_path="datasets/${HF_USER}/${DATASET_NAME}"
     local info_json="${dataset_path}/meta/info.json"
     local verify_log="${RUN_DIR}/verify.log"
-    local compare_log="${RUN_DIR}/compare.log"
+    local compare_log="${COMPARE_LOG:-${RUN_DIR}/compare.log}"
     local compare_log_display="not available"
 
     local dataset_stats="not available (info.json not found)"
@@ -1054,15 +1197,41 @@ EOF
 
 - **Dataset path:** ${bt}${dataset_path}${bt} (${dataset_stats})
 - **Verify verdict:** ${verify_verdict}
-- **Rollout log:** ${bt}${ROLLOUT_LOG:-not available}${bt}
+- **Rollout log (last executed):** ${bt}${ROLLOUT_LOG:-not available}${bt}
 - **Compare log:** ${bt}${compare_log_display}${bt}
 - **Compare verdict:** ${compare_verdict}
 
+EOF
+
+        if [[ -f "${RUN_DIR}/rollout_logs.tsv" ]]; then
+            printf '## Checkpoint rollouts\n\n| Checkpoint | Seed | Final success | Rollout log |\n|---|---:|---|---|\n'
+            local roll_ckpt roll_seed roll_log roll_succ
+            while IFS=$'\t' read -r roll_ckpt roll_seed roll_log roll_succ; do
+                if [[ "$roll_ckpt" == "checkpoint" ]]; then
+                    continue
+                fi
+                printf '| %s | %s | %s | %s%s%s |\n' "$roll_ckpt" "$roll_seed" "$roll_succ" "$bt" "$roll_log" "$bt"
+            done < "${RUN_DIR}/rollout_logs.tsv"
+            printf '\n'
+        fi
+        if [[ -f "${RUN_DIR}/compare_results.tsv" ]]; then
+            printf '## Checkpoint comparisons\n\n| Checkpoint | Seed | Compare verdict |\n|---|---:|---|\n'
+            local cmp_ckpt cmp_seed cmp_log cmp_verdict
+            while IFS=$'\t' read -r cmp_ckpt cmp_seed cmp_log cmp_verdict; do
+                if [[ "$cmp_ckpt" == "checkpoint" ]]; then
+                    continue
+                fi
+                printf '| %s | %s | %s |\n' "$cmp_ckpt" "$cmp_seed" "$cmp_verdict"
+            done < "${RUN_DIR}/compare_results.tsv"
+            printf '\n'
+        fi
+
+        cat <<EOF
 ## Paste into the Report
 
 - **Section 2 (Dataset):** ${bt}${info_json}${bt}, ${bt}${RUN_DIR}/collect.log${bt}, Hugging Face URL ${bt}https://huggingface.co/datasets/${HF_USER}/${DATASET_NAME}${bt}
 - **Section 3 (Verification):** ${bt}my_specs/cup_stacking/object_pose.ttl${bt}, ${bt}my_specs/cup_stacking/image_augmentation.ttl${bt}, ${bt}${verify_log}${bt}, ${bt}stores/${DATASET_NAME}/figures/${bt}
-- **Section 4 (Training & Rollout):** ${bt}outputs/train/${RUN_NAME}/checkpoints/${CHECKPOINT}/pretrained_model/train_config.json${bt}, ${bt}${RUN_DIR}/train.log${bt}, ${bt}${RUN_DIR}/rollout.log${bt}, ${bt}${compare_log}${bt}, ${bt}stores/${DATASET_NAME}/figures/compare/${bt}
+- **Section 4 (Training & Rollout):** ${bt}outputs/train/${RUN_NAME}/checkpoints/last/pretrained_model/train_config.json${bt}, ${bt}${RUN_DIR}/train.log${bt}, ${bt}${ROLLOUT_LOG:-not available}${bt}, ${bt}${compare_log_display}${bt}, ${bt}stores/${DATASET_NAME}/figures/compare/${bt}
 EOF
     } > "$summary_file"
 }

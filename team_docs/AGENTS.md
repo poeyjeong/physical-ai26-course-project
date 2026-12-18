@@ -59,11 +59,12 @@ The submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NT
 | `experiments/experiment_02/pink_cup_coverage.png` | Pink-cup coverage and success by starting cell | Course comparison figure |
 | `experiments/experiment_02/lighting_coverage.png` | Light intensity and colour temperature coverage and success | Course comparison figure |
 | `experiments/experiment_02/train_config.json` | Copy of the training configuration for `exp02-diffusion-160` | From the final checkpoint |
+| [`experiments/experiment_03/plan.md`](experiments/experiment_03/plan.md) | Experiment 3 protocol: 60,000 steps, checkpoints 15k/30k/45k/60k, per-checkpoint and seed-43 rollouts, cost, criteria | Prepared on `exp/cup-stack-3`; not yet run |
 | `tools/audit_cup_stack_demos.py` | CPU audit of each demonstration's final stack against the graded criterion (last-frame `object_position.*`) | Runs after `verify`, writes `audit.log`; `--strict` exits 1 on any invalid demo |
 | `submission_and_requirements.md` | Deadlines, GlowsAI credits, grading weights, zip structure | | |
 | `technical_report_format.md` | The seven mandatory report sections | |
 | `workflow_and_commands.md` | Git rules, HF commands, environment setup, experiment checklist | |
-| `report_draft.md` | Workspace for report prose before PDF export | Empty (0 bytes) |
+| `report_draft.md` | Workspace for report prose before PDF export | 444-line Experiment 1 baseline draft from `main` @ `e157160`; needs Experiment 2/3 results |
 | `Course_Project_Robot_Learning_from_Evaluation_Feedback.pdf` | The 23-page course spec shared across partner universities | Source of truth for tasks, recorder columns, rollout contract, report items |
 | `Physical_AI_Course_Project.pdf` | The 2-page NTHU note: Entry Level only, 50 credits, deadlines, grading split | Overrides the spec where they differ |
 | `GlowsAI Walkthrough.pdf` | 18 screenshot slides: login, instance creation, SSH, VNC, conda warnings | |
@@ -255,6 +256,13 @@ section 5.4.3 and follows the same declaration rule as the task-config edit abov
 
 ## 7. Changelog
 
+- **2026-12-18** — Branch `exp/cup-stack-3` created from `main` (`e157160`, report draft) and
+  merged with `exp/cup-stack-2` so Experiment 3 builds on Experiment 2. Extended
+  `run_entry_cup_stack.sh` checkpoint handling: `--checkpoint` now accepts `NAME,NAME` or `all`,
+  each rollout gets `rollout_<checkpoint>_seed<seed>.log` and a row in `rollout_logs.tsv`, each
+  compare gets `compare_<checkpoint>_seed<seed>.log` and a row in `compare_results.tsv`, and
+  `summary.md` renders both tables; the default `last` + seed-42 run keeps the legacy
+  `rollout.log` paths. Added the Experiment 3 plan. No GPU run yet.
 - **2026-12-17** — Experiment 2 completed on GlowsAI: 160 attempts yielded 84 graded-valid
   demonstrations, both coverage specs passed, and the 30,000-step Diffusion Policy (final loss 0.004)
   reached 21/50 rollout success (42%) vs 11/50 (22%) in Experiment 1. Checkpoint sweep on

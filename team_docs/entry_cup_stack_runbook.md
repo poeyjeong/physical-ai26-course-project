@@ -9,7 +9,7 @@ Concise operator guide for running the Entry-Level Cup Stacking pipeline on the 
 - **Collection:** Runs the scripted state machine (`scripts/datagen/generate.py`) headless in `.venv-sim` and records successful demonstrations as a LeRobot v3 dataset under `datasets/${HF_USER}/cup-stacking-entry`.
 - **Verification:** Ingests the dataset into `stores/cup-stacking-entry` and checks it against both `.ttl` specs with `scripts/store.py verify`, halting before training if required coverage cells are short.
 - **Training:** Trains a Diffusion Policy (default) on the verified dataset in `.venv` via `lerobot-train` and writes checkpoints to `outputs/train/<run-name>/`.
-- **Rollout & Comparison:** Evaluates the selected checkpoint (default `last/pretrained_model`, override with `--checkpoint NAME`) on the unmodified `eval/cup_stacking_eval.py` in `.venv-sim` and compares the resulting rollout log against dataset coverage with `scripts/store.py compare`.
+- **Rollout & Comparison:** Evaluates the selected checkpoint (default `last/pretrained_model`; `--checkpoint NAME[,NAME...]|all`) on the unmodified `eval/cup_stacking_eval.py` in `.venv-sim` and compares each resulting rollout log against dataset coverage with `scripts/store.py compare`.
 
 ## 2. Before You Start
 
@@ -70,10 +70,49 @@ If `verify` reports a short cell, top up with `--stage collect --resume --episod
 (or another higher total), then re-run `--stage verify` and confirm `verify.log` says
 `RESULT: coverage spec met` for both specs. Then run `--stage train`, `--stage rollout`,
 `--stage compare` with the same `--run-name`/`--dataset-name`. Intermediate checkpoints are
-`007500`, `015000`, `022500` and `030000`; evaluate a different one with
-`--stage rollout --checkpoint 015000 --run-name exp02-diffusion-160`.
+`007500`, `015000`, `022500` and `030000`.
 
-Useful single-stage overrides: `--stage preflight|setup|collect|verify|train|rollout|compare|all`, `--skip-setup`, `--episodes N`, `--steps N`, `--eval-rounds N`, `--policy diffusion|act`, `--seed N`, `--collect-seed N`, `--train-seed N`, `--collect-num-envs N`, `--rollout-num-envs N`, `--checkpoint NAME`, `--batch N`, `--steps-eval`, `--dataset-name NAME`, `--resume`, `--run-name <name>`, `--no-wandb`, `--continue-on-verify-fail`. A standalone `--stage rollout` or `--stage compare` needs `--run-name` of an existing training run (and, for compare, `ROLLOUT_LOG=<path>` or a prior rollout in the same run directory).
+**Experiment 3 command (`exp/cup-stack-3`).** Same dataset, policy and evaluation as Experiment 2,
+but 60,000 training updates and four checkpoint evaluations (15,000 / 30,000 / 45,000 / 60,000),
+then a 50-episode seed-43 check of the selected checkpoint:
+
+```bash
+HF_USER=Sunnyshineshow bash team_docs/run_entry_cup_stack.sh \
+  --stage train --dataset-name cup-stacking-entry-v2 \
+  --run-name exp03-diffusion-60k \
+  --policy diffusion --steps 60000 --batch 8 --steps-eval --train-seed 1000 \
+  --no-wandb
+
+bash team_docs/run_entry_cup_stack.sh \
+  --stage rollout --dataset-name cup-stacking-entry-v2 --run-name exp03-diffusion-60k \
+  --rollout-num-envs 4 --eval-rounds 50 --seed 42 --checkpoint all
+bash team_docs/run_entry_cup_stack.sh \
+  --stage compare --dataset-name cup-stacking-entry-v2 --run-name exp03-diffusion-60k \
+  --seed 42 --checkpoint all
+
+bash team_docs/run_entry_cup_stack.sh \
+  --stage rollout --dataset-name cup-stacking-entry-v2 --run-name exp03-diffusion-60k \
+  --rollout-num-envs 4 --eval-rounds 50 --seed 43 --checkpoint 060000
+bash team_docs/run_entry_cup_stack.sh \
+  --stage compare --dataset-name cup-stacking-entry-v2 --run-name exp03-diffusion-60k \
+  --seed 43 --checkpoint 060000
+```
+
+Do not pass `--push` to the Experiment 3 train stage: its policy repo id would reuse
+`cup-stacking-entry-v2-diffusion` and overwrite Experiment 2's model. Upload the chosen checkpoint
+manually under a new name such as `Sunnyshineshow/cup-stacking-entry-v2-diffusion-60k`.
+
+**Checkpoint rollouts.** `--checkpoint` accepts one name (`015000`), a comma list
+(`015000,060000`) or `all`. Each (checkpoint, seed) pair writes its own stage log
+`outputs/entry_cup_stack/<run>/rollout_<checkpoint>_seed<seed>.log`, adds a row to
+`rollout_logs.tsv` with the rollout JSONL and final success count, and does not overwrite the
+legacy `rollout.log` of the default `last` + seed-42 run. `--stage compare` uses the matching
+rollout log from `rollout_logs.tsv` and writes `compare_<checkpoint>_seed<seed>.log` plus a row in
+`compare_results.tsv`; `summary.md` renders both tables. The rollout stage checks that each
+checkpoint's `pretrained_model` directory exists before launching Isaac Sim and names the missing
+path if it does not.
+
+Useful single-stage overrides: `--stage preflight|setup|collect|verify|train|rollout|compare|all`, `--skip-setup`, `--episodes N`, `--steps N`, `--eval-rounds N`, `--policy diffusion|act`, `--seed N`, `--collect-seed N`, `--train-seed N`, `--collect-num-envs N`, `--rollout-num-envs N`, `--checkpoint NAME[,NAME...]|all`, `--batch N`, `--steps-eval`, `--dataset-name NAME`, `--resume`, `--run-name <name>`, `--no-wandb`, `--continue-on-verify-fail`. A standalone `--stage rollout` or `--stage compare` needs `--run-name` of an existing training run; `--stage compare` reads the matching `rollout_logs.tsv` row, falls back to `ROLLOUT_LOG=<path>` or a prior rollout log in the same run directory.
 
 ## 4. Stage Table
 
