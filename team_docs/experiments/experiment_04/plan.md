@@ -1,6 +1,6 @@
 # Experiment 4 · Cup Stacking, targeted data collection into v3
 
-**Branch:** `exp/cup-stack-4` (from `exp/cup-stack-3` @ `c6c32b7`) · Prepared 2026-12-19 · Not yet run.
+**Branch:** `exp/cup-stack-4` (from `exp/cup-stack-3` @ `c6c32b7`) · Prepared 2026-12-19 · **Run completed 2026-12-19; see [`results.md`](results.md).**
 
 Experiment 3 showed that extending training from 30,000 to 60,000 updates does not materially
 improve a Diffusion Policy on `cup-stacking-entry-v2`: the final checkpoint reached 23/50 (46%)
