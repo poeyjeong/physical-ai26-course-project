@@ -47,8 +47,14 @@ _GRIPPER_DOWN_ROLL_W = math.pi
 _GRIPPER_DOWN_PITCH_W = 0.0
 _GRIPPER_DOWN_YAW_OFFSET_RANGE = (-0.15, 0.15)
 
-_SUCCESS_X_RANGE = (-0.05, 0.05)
-_SUCCESS_Y_RANGE = (-0.05, 0.05)
+# Collection-side constant change (course spec section 5.4.3, declared in
+# team_docs/AGENTS.md section 6): the recorder's success check now matches the
+# graded task termination in cup_stacking_env_cfg.py and eval/cup_stacking_eval.py
+# (2 cm x/y tolerance, blue root 8-10 cm above the pink root), so a saved
+# "successful" demonstration is a graded-valid stack.
+_SUCCESS_X_RANGE = (-0.02, 0.02)
+_SUCCESS_Y_RANGE = (-0.02, 0.02)
+_SUCCESS_Z_RANGE = (0.08, 0.10)
 
 _FRANKA_REST_JOINT_POS = {
     "panda_joint1": 0.0,
@@ -181,11 +187,14 @@ class CupStackingStateMachine(StateMachineBase):
         blue_cup_pos = env.scene[_BLUE_CUP_NAME].data.root_pos_w - env.scene.env_origins
         pink_cup_pos = env.scene[_PINK_CUP_NAME].data.root_pos_w - env.scene.env_origins
 
+        offset = blue_cup_pos - pink_cup_pos
         done = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
-        done = torch.logical_and(done, blue_cup_pos[:, 0] < pink_cup_pos[:, 0] + _SUCCESS_X_RANGE[1])
-        done = torch.logical_and(done, blue_cup_pos[:, 0] > pink_cup_pos[:, 0] + _SUCCESS_X_RANGE[0])
-        done = torch.logical_and(done, blue_cup_pos[:, 1] < pink_cup_pos[:, 1] + _SUCCESS_Y_RANGE[1])
-        done = torch.logical_and(done, blue_cup_pos[:, 1] > pink_cup_pos[:, 1] + _SUCCESS_Y_RANGE[0])
+        done = torch.logical_and(done, offset[:, 0] <= _SUCCESS_X_RANGE[1])
+        done = torch.logical_and(done, offset[:, 0] >= _SUCCESS_X_RANGE[0])
+        done = torch.logical_and(done, offset[:, 1] <= _SUCCESS_Y_RANGE[1])
+        done = torch.logical_and(done, offset[:, 1] >= _SUCCESS_Y_RANGE[0])
+        done = torch.logical_and(done, offset[:, 2] >= _SUCCESS_Z_RANGE[0])
+        done = torch.logical_and(done, offset[:, 2] <= _SUCCESS_Z_RANGE[1])
         return done
 
     def check_success(self, env) -> bool:

@@ -7,9 +7,11 @@ you have not, then this one.
 
 Audience: our own agents and our teammates' agents. Everything here is English.
 
-## 1. Current state (as of 2026-12-16)
+## 1. Current state (as of 2026-12-17)
 
-**[Experiment 1](experiments/experiment_01/results.md) completed on GlowsAI.** The team runs **Cup Stacking**
+**Experiments 1 and 2 are complete on GlowsAI.** [Experiment 1](experiments/experiment_01/results.md)
+set the 22% baseline; [Experiment 2](experiments/experiment_02/results.md) raised rollout success
+to 21/50 (42%) with 84 graded-valid demonstrations. The team runs **Cup Stacking**
 (`HCIS-CupStacking-SingleArm-v0`, Entry Level) and verifies **Object Poses**
 (`my_specs/cup_stacking/object_pose.ttl`), with Image Augmentations checked as a secondary gate.
 
@@ -17,10 +19,10 @@ Audience: our own agents and our teammates' agents. Everything here is English.
 |---|---|
 | Task | **Decided**: Cup Stacking, Entry Level |
 | Verification axis | Object Poses is the report axis. The full pipeline checks both poses and lighting before training. |
-| Specs | Experiment 1 passed lighting (4/4). Pose coverage fell short for the blue cup (3/4). The pink cup passed (4/4). |
+| Specs | Experiment 2 passed both specs: blue 4/4, pink 4/4, lighting 4/4. Experiment 1 passed lighting (4/4) and pink (4/4) but the blue cup reached only 3/4. |
 | Pipeline | `run_entry_cup_stack.sh` runs setup, collection, ingest, verify, training, rollout and compare in one command |
-| GlowsAI | L40S baseline at `aaa5267`. The collector saved 24/40 attempts. Diffusion Policy succeeded in 11/50 trials after 20,000 updates. |
-| Next experiment | Preserve the baseline. Recheck the missing blue-cup cell and investigate failures in covered cells. See [difficulties and resolutions](experiments/experiment_01/results.md#difficulties-and-resolutions). |
+| GlowsAI | Experiment 1 baseline at `aaa5267`: 24/40 attempts saved, 11/50 rollout success. Experiment 2 at `31d0c66`: 84/160 attempts saved, 21/50 rollout success, 30,000 training steps. |
+| Experiment 2 | Complete on `exp/cup-stack-2`; 84/84 demos graded-valid, 160 attempts with 4 envs, 30,000 steps, 50 rollouts in 4 envs. See [results](experiments/experiment_02/results.md). |
 | Report | `report_draft.md` still empty; the pipeline writes a per-run summary to feed sections 2-4 |
 
 Cup Stacking was ranked easiest by the 2026-12-06 analysis (shortest episodes, one grasp, two tracked
@@ -50,6 +52,14 @@ The submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NT
 | `experiments/experiment_01/blue_cup_coverage.png` | Blue-cup coverage and success by starting cell | Course comparison figure |
 | `experiments/experiment_01/pink_cup_coverage.png` | Pink-cup coverage and success by starting cell | Course comparison figure |
 | `experiments/experiment_01/lighting_coverage.png` | Light intensity and colour temperature coverage and success | Course comparison figure |
+| [`experiments/experiment_02/plan.md`](experiments/experiment_02/plan.md) | Experiment 2 protocol: hypotheses, changes, command, expected cost, success criteria | Prepared on `exp/cup-stack-2`; run completed 2026-12-17 |
+| [`experiments/experiment_02/results.md`](experiments/experiment_02/results.md) | Experiment 2 settings, outcomes, comparison with Experiment 1, difficulties and evidence | Run `exp02-diffusion-160`; 21/50 rollout success |
+| `experiments/experiment_02/training_loss.png` | Training loss from 150 logged intervals of 200 updates | Logarithmic loss axis |
+| `experiments/experiment_02/blue_cup_coverage.png` | Blue-cup coverage and success by starting cell | Course comparison figure |
+| `experiments/experiment_02/pink_cup_coverage.png` | Pink-cup coverage and success by starting cell | Course comparison figure |
+| `experiments/experiment_02/lighting_coverage.png` | Light intensity and colour temperature coverage and success | Course comparison figure |
+| `experiments/experiment_02/train_config.json` | Copy of the training configuration for `exp02-diffusion-160` | From the final checkpoint |
+| `tools/audit_cup_stack_demos.py` | CPU audit of each demonstration's final stack against the graded criterion (last-frame `object_position.*`) | Runs after `verify`, writes `audit.log`; `--strict` exits 1 on any invalid demo |
 | `submission_and_requirements.md` | Deadlines, GlowsAI credits, grading weights, zip structure | | |
 | `technical_report_format.md` | The seven mandatory report sections | |
 | `workflow_and_commands.md` | Git rules, HF commands, environment setup, experiment checklist | |
@@ -65,8 +75,8 @@ The submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NT
 | `tools/pdf_to_markdown.py` | Regenerates everything under `markdown/` and `Assets/` from the three PDFs | Needs `poppler-utils`, `tesseract`, and `file`; writes its temporary renders to `~/.hermes/cache/scratch` |
 
 Outside this folder, the branch adds `my_specs/cup_stacking/object_pose.ttl` and
-`my_specs/cup_stacking/image_augmentation.ttl` (the filled specs) and carries one declared
-collection-side edit to the cup-stacking task config (section 6).
+`my_specs/cup_stacking/image_augmentation.ttl` (the filled specs) and carries two declared
+collection-side edits: the cup-stacking task config and the state-machine success check (section 6).
 
 Run the converter from the repository root:
 
@@ -188,9 +198,9 @@ be regenerated and committed with it; the `--no-install-package` flag avoids the
 
 Section 5.4.3 of the course spec invites changes on the collection side, and `docs/getting_started.md`
 §5 names the ones that matter: the object randomization ranges, the light ranges, and how often the
-task text refers to the objects by colour. This branch makes them in one file:
-
-`packages/simulator/src/simulator/tasks/cup_stacking/cup_stacking_env_cfg.py`
+task text refers to the objects by colour. The task-configuration edit lives in
+`packages/simulator/src/simulator/tasks/cup_stacking/cup_stacking_env_cfg.py`; the state-machine
+edit is in section 6.1 below.
 
 | Setting | Was | Now | Why |
 |---|---|---|---|
@@ -213,12 +223,49 @@ Declaration and constraints:
   rejected, reverting the file restores stock recording; the specs' areas must then change to the stock
   boxes (`blue_cup` x 8.90-9.00, y 6.47-6.57; `pink_cup` x 9.09-9.12, y 6.45-6.48) and the lighting
   spec to 4500-5500 / 5300-5900 K, or the dataset cannot meet them.
-- This configuration is the only change to course code relative to upstream `60e3e6e`.
-  Course code now sets damping and refreshes camera frames on reset in the shared robot configuration.
-  Keep the upstream version of `scripts/rollout.py` intact.
+- Together with the state-machine edit in section 6.1, this task configuration is the only change
+  to course code relative to upstream `60e3e6e`. Course code now sets damping and refreshes camera
+  frames on reset in the shared robot configuration. Keep the upstream version of `scripts/rollout.py`
+  intact.
+
+### 6.1 State-machine success check (Experiment 2)
+
+`packages/simulator/src/simulator/datagen/state_machine/cup_stacking.py`
+
+| Setting | Was | Now | Why |
+|---|---|---|---|
+| `_SUCCESS_X_RANGE` | `-0.05..0.05` | `-0.02..0.02` | The graded x tolerance |
+| `_SUCCESS_Y_RANGE` | `-0.05..0.05` | `-0.02..0.02` | The graded y tolerance |
+| `_SUCCESS_Z_RANGE` | (none) | `0.08..0.10` | The graded stack-height range |
+
+The recorder judges each demonstration with `CupStackingStateMachine.success_mask`, which
+previously accepted a blue cup within ±5 cm of the pink cup in x/y with no height check, while the
+graded termination (`cup_stacking_env_cfg.py`, `eval/cup_stacking_eval.py`) requires ±2 cm x/y and
+8–10 cm height. Experiment 1's 24 demos were selected under the looser rule; the change makes every
+saved Experiment 2 demonstration a graded-valid stack. This is a course-code edit under spec
+section 5.4.3 and follows the same declaration rule as the task-config edit above.
+
+- **Sign-off**: requested for Experiment 2 on branch `exp/cup-stack-2` (2026-12-16); human review
+  before merge. Reverting the three constants restores stock recording.
+- The graded rollout is unaffected: `eval/cup_stacking_eval.py` is untouched. `scripts/store.py
+  verify` is unaffected (it reads initial poses only); the new `team_docs/tools/audit_cup_stack_demos.py`
+  checks the last frame against the same graded criterion and logs `audit.log` after verify.
+- All other course code matches upstream `60e3e6e`, including the shared damping and camera-refresh
+  fixes. Keep the upstream version of `scripts/rollout.py` intact.
 
 ## 7. Changelog
 
+- **2026-12-17** — Experiment 2 completed on GlowsAI: 160 attempts yielded 84 graded-valid
+  demonstrations, both coverage specs passed, and the 30,000-step Diffusion Policy (final loss 0.004)
+  reached 21/50 rollout success (42%) vs 11/50 (22%) in Experiment 1. Checkpoint sweep on
+  the same 50 seed-42 starts: 0/50 at 7,500, 15,000 and 22,500 updates, 21/50 at 30,000.
+  Added `experiments/experiment_02/results.md`, `training_loss.png`, three comparison figures
+  and `train_config.json`.
+- **2026-12-16** — Branch `exp/cup-stack-2` prepared for Experiment 2: aligned the state-machine
+  success check with the graded criterion, added `--collect-num-envs`, `--rollout-num-envs`,
+  `--collect-seed`, `--train-seed`, `--checkpoint`, explicit `--seed` to `lerobot-train`, unbuffered
+  simulator logs, the `audit_cup_stack_demos.py` hook after verify, and dataset-derived policy repo
+  names. Added `experiments/experiment_02/plan.md`. No GPU run yet.
 - **2026-12-16** — Added the Experiment 1 record, training loss curve and three comparison
   figures. Documented the failed pose requirement, comparison retry and outstanding report evidence.
 - **2026-12-15** — Integrated experiment commit `1589927` onto fork `main` at `3a07169`.
@@ -253,5 +300,5 @@ Declaration and constraints:
   local copies sit in `datasets/poeyjeong/<repo_name>` and `checkpoints/<policy_name>` on the GlowsAI
   instance, both gitignored. Record the Hub commit hash of every dataset and checkpoint used in the report.
 - Commit messages say what changed in `team_docs/`. Outside `team_docs/`, `my_specs/`, and the root
-  `AGENTS.md`, the repository should stay identical to upstream apart from the declared edit in
-  section 6.
+  `AGENTS.md`, the repository should stay identical to upstream apart from the declared
+  collection-side edits in section 6.

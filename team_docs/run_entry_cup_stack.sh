@@ -30,6 +30,11 @@ WANDB_ENABLE="true"
 SKIP_SETUP=0
 CONTINUE_ON_VERIFY_FAIL=0
 STEPS_EVAL=0
+COLLECT_NUM_ENVS=1
+ROLLOUT_NUM_ENVS=1
+COLLECT_SEED=""
+TRAIN_SEED=1000
+CHECKPOINT="last"
 
 START_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 ROLLOUT_LOG="${ROLLOUT_LOG:-}"
@@ -61,6 +66,12 @@ Options:
   --run-name NAME           Run identifier and training output folder name
                             (default: entry-cup-stack-<YYYYmmdd-HHMMSS>)
   --seed N                  Random seed for collection and rollout (default: 42)
+  --collect-seed N          Collection seed passed to generate.py (default: --seed)
+  --train-seed N            Training seed passed to lerobot-train (default: 1000)
+  --collect-num-envs N      Parallel environments for collection (default: 1)
+  --rollout-num-envs N      Parallel environments for rollout (default: 1)
+  --checkpoint NAME         Checkpoint name under outputs/train/<run>/checkpoints/
+                            for --stage rollout (default: last)
   --batch N                 Training batch size (default: 8)
   --smoke                   Quick wiring check (episodes=4, steps=200, eval-rounds=3;
                             appends -smoke to dataset and policy names, forces
@@ -165,6 +176,35 @@ parse_args() {
                 SEED="$2"
                 shift 2
                 ;;
+            --collect-seed)
+                require_arg "$1" "$#"
+                require_non_negative_int "$1" "$2"
+                COLLECT_SEED="$2"
+                shift 2
+                ;;
+            --train-seed)
+                require_arg "$1" "$#"
+                require_non_negative_int "$1" "$2"
+                TRAIN_SEED="$2"
+                shift 2
+                ;;
+            --collect-num-envs)
+                require_arg "$1" "$#"
+                require_positive_int "$1" "$2"
+                COLLECT_NUM_ENVS="$2"
+                shift 2
+                ;;
+            --rollout-num-envs)
+                require_arg "$1" "$#"
+                require_positive_int "$1" "$2"
+                ROLLOUT_NUM_ENVS="$2"
+                shift 2
+                ;;
+            --checkpoint)
+                require_arg "$1" "$#"
+                CHECKPOINT="$2"
+                shift 2
+                ;;
             --batch)
                 require_arg "$1" "$#"
                 require_positive_int "$1" "$2"
@@ -220,7 +260,13 @@ parse_args() {
             ;;
     esac
 
-    POLICY_NAME="cup-stacking-entry-${POLICY}"
+    # Hub repo names follow the dataset name, so a second dataset (e.g.
+    # cup-stacking-entry-v2) never pushes a policy into Experiment 1's repo.
+    POLICY_NAME="${DATASET_NAME}-${POLICY}"
+
+    if [[ -z "$COLLECT_SEED" ]]; then
+        COLLECT_SEED="$SEED"
+    fi
 
     if [[ "$SMOKE" -eq 1 ]]; then
         if [[ "$PUSH" -eq 1 ]]; then
@@ -228,7 +274,7 @@ parse_args() {
             exit 2
         fi
         DATASET_NAME="${DATASET_NAME}-smoke"
-        POLICY_NAME="${POLICY_NAME}-smoke"
+        POLICY_NAME="${DATASET_NAME}-${POLICY}"
         CONTINUE_ON_VERIFY_FAIL=1
     fi
 }
@@ -331,6 +377,7 @@ run_sim() {
         # Subshell isolates .venv-sim PATH and Isaac env vars from general-env stages.
         # shellcheck disable=SC1091
         source scripts/sim_env.sh || exit 1
+        export PYTHONUNBUFFERED=1
         "$@"
     ) 2>&1 | tee -a "$log_file"
     rc="${PIPESTATUS[0]}"
@@ -423,6 +470,11 @@ Entry-Level Cup Stacking Pipeline — Resolved Settings
   Batch size   : ${BATCH}
   Eval rounds  : ${EVAL_ROUNDS}
   Seed         : ${SEED}
+  Collect seed : ${COLLECT_SEED}
+  Train seed   : ${TRAIN_SEED}
+  Collect envs : ${COLLECT_NUM_ENVS}
+  Rollout envs : ${ROLLOUT_NUM_ENVS}
+  Checkpoint   : ${CHECKPOINT}
   HF user      : ${HF_USER}
   W&B enabled  : ${WANDB_ENABLE}
   Push to Hub  : ${PUSH}
@@ -555,7 +607,7 @@ stage_collect() {
 
     local -a gen_cmd=(
         python scripts/datagen/generate.py
-        --task "$TASK" --num_demos "$EPISODES" --num_envs 1 --seed "$SEED"
+        --task "$TASK" --num_demos "$EPISODES" --num_envs "$COLLECT_NUM_ENVS" --seed "$COLLECT_SEED"
         --device cuda --headless --enable_cameras
         --record --use_lerobot_recorder
         --lerobot_dataset_repo_id "${HF_USER}/${DATASET_NAME}"
@@ -632,6 +684,22 @@ stage_verify() {
         log_warn "Continuing past verify failure because --continue-on-verify-fail was set."
     fi
 
+    if [[ "$VERIFY_FAILED" -eq 0 && -f "team_docs/tools/audit_cup_stack_demos.py" ]]; then
+        init_stage_log "audit"
+        local audit_bin="python3"
+        if [[ -x ".venv/bin/python" ]]; then
+            audit_bin=".venv/bin/python"
+        fi
+        local audit_rc=0
+        run audit "$audit_bin" team_docs/tools/audit_cup_stack_demos.py \
+            --dataset "datasets/${HF_USER}/${DATASET_NAME}" --format text --strict || audit_rc=$?
+        if [[ "$audit_rc" -eq 1 ]]; then
+            log_warn "Strict demo audit reported a demonstration that is not a graded-valid stack; see ${RUN_DIR}/audit.log."
+        elif [[ "$audit_rc" -ne 0 ]]; then
+            log_warn "Demo audit failed to run (exit ${audit_rc}); see ${RUN_DIR}/audit.log."
+        fi
+    fi
+
     if [[ "$PUSH" -eq 1 ]]; then
         if [[ "$VERIFY_FAILED" -eq 1 ]]; then
             log_warn "Skipping dataset upload to Hugging Face Hub because verification failed."
@@ -692,7 +760,7 @@ stage_train() {
             --policy.repo_id="${HF_USER}/${POLICY_NAME}" \
             --policy.push_to_hub="${push_flag}" \
             --batch_size="${BATCH}" --steps="${STEPS}" --save_freq="${save_freq}" \
-            --wandb.enable="${WANDB_ENABLE}"
+            --seed="${TRAIN_SEED}" --wandb.enable="${WANDB_ENABLE}"
     else
         run train "$lerobot_bin" \
             --dataset.repo_id="${HF_USER}/${DATASET_NAME}" \
@@ -702,14 +770,14 @@ stage_train() {
             --policy.repo_id="${HF_USER}/${POLICY_NAME}" \
             --policy.push_to_hub="${push_flag}" \
             --batch_size="${BATCH}" --steps="${STEPS}" \
-            --wandb.enable="${WANDB_ENABLE}"
+            --seed="${TRAIN_SEED}" --wandb.enable="${WANDB_ENABLE}"
     fi
 }
 
 stage_rollout() {
     init_stage_log "rollout"
 
-    local checkpoint_path="outputs/train/${RUN_NAME}/checkpoints/last/pretrained_model"
+    local checkpoint_path="outputs/train/${RUN_NAME}/checkpoints/${CHECKPOINT}/pretrained_model"
     local marker_file="${RUN_DIR}/.rollout_start_marker"
 
     if [[ "$DRY_RUN" -eq 0 && ! -d "$checkpoint_path" ]]; then
@@ -727,6 +795,7 @@ stage_rollout() {
         --task=eval/cup_stacking_eval.py --policy_type="lerobot-${POLICY}" \
         --policy_checkpoint_path="${checkpoint_path}" \
         --device=cuda --enable_cameras --headless \
+        --num_envs="${ROLLOUT_NUM_ENVS}" \
         --eval_rounds="${EVAL_ROUNDS}" --seed="${SEED}"; then
         rm -f -- "$marker_file"
         return 1
@@ -956,6 +1025,11 @@ PY
 | Batch size | ${bt}${BATCH}${bt} |
 | Eval rounds | ${bt}${EVAL_ROUNDS}${bt} |
 | Seed | ${bt}${SEED}${bt} |
+| Collect seed | ${bt}${COLLECT_SEED}${bt} |
+| Train seed | ${bt}${TRAIN_SEED}${bt} |
+| Collect num envs | ${bt}${COLLECT_NUM_ENVS}${bt} |
+| Rollout num envs | ${bt}${ROLLOUT_NUM_ENVS}${bt} |
+| Checkpoint | ${bt}${CHECKPOINT}${bt} |
 | W&B enabled | ${bt}${WANDB_ENABLE}${bt} |
 | Push enabled | ${bt}${PUSH}${bt} |
 
@@ -988,7 +1062,7 @@ EOF
 
 - **Section 2 (Dataset):** ${bt}${info_json}${bt}, ${bt}${RUN_DIR}/collect.log${bt}, Hugging Face URL ${bt}https://huggingface.co/datasets/${HF_USER}/${DATASET_NAME}${bt}
 - **Section 3 (Verification):** ${bt}my_specs/cup_stacking/object_pose.ttl${bt}, ${bt}my_specs/cup_stacking/image_augmentation.ttl${bt}, ${bt}${verify_log}${bt}, ${bt}stores/${DATASET_NAME}/figures/${bt}
-- **Section 4 (Training & Rollout):** ${bt}outputs/train/${RUN_NAME}/checkpoints/last/pretrained_model/train_config.json${bt}, ${bt}${RUN_DIR}/train.log${bt}, ${bt}${RUN_DIR}/rollout.log${bt}, ${bt}${compare_log}${bt}, ${bt}stores/${DATASET_NAME}/figures/compare/${bt}
+- **Section 4 (Training & Rollout):** ${bt}outputs/train/${RUN_NAME}/checkpoints/${CHECKPOINT}/pretrained_model/train_config.json${bt}, ${bt}${RUN_DIR}/train.log${bt}, ${bt}${RUN_DIR}/rollout.log${bt}, ${bt}${compare_log}${bt}, ${bt}stores/${DATASET_NAME}/figures/compare/${bt}
 EOF
     } > "$summary_file"
 }
