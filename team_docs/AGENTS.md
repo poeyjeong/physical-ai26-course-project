@@ -7,12 +7,14 @@ you have not, then this one.
 
 Audience: our own agents and our teammates' agents. Everything here is English.
 
-## 1. Current state (as of 2026-12-17)
+## 1. Current state (as of 2026-12-18)
 
-**Experiments 1 and 2 are complete on GlowsAI.** [Experiment 1](experiments/experiment_01/results.md)
-set the 22% baseline; [Experiment 2](experiments/experiment_02/results.md) raised rollout success
-to 21/50 (42%) with 84 graded-valid demonstrations. The team runs **Cup Stacking**
-(`HCIS-CupStacking-SingleArm-v0`, Entry Level) and verifies **Object Poses**
+**Experiments 1 and 2 are complete on GlowsAI; Experiment 3 is prepared on `exp/cup-stack-3`.**
+[Experiment 1](experiments/experiment_01/results.md) set the 22% baseline;
+[Experiment 2](experiments/experiment_02/results.md) raised rollout success to 21/50 (42%) with
+84 graded-valid demonstrations. [Experiment 3](experiments/experiment_03/plan.md) extends the same
+recipe to 60,000 updates with independent rollout and compare for every checkpoint. The team runs
+**Cup Stacking** (`HCIS-CupStacking-SingleArm-v0`, Entry Level) and verifies **Object Poses**
 (`my_specs/cup_stacking/object_pose.ttl`), with Image Augmentations checked as a secondary gate.
 
 | What | State |
@@ -20,10 +22,11 @@ to 21/50 (42%) with 84 graded-valid demonstrations. The team runs **Cup Stacking
 | Task | **Decided**: Cup Stacking, Entry Level |
 | Verification axis | Object Poses is the report axis. The full pipeline checks both poses and lighting before training. |
 | Specs | Experiment 2 passed both specs: blue 4/4, pink 4/4, lighting 4/4. Experiment 1 passed lighting (4/4) and pink (4/4) but the blue cup reached only 3/4. |
-| Pipeline | `run_entry_cup_stack.sh` runs setup, collection, ingest, verify, training, rollout and compare in one command |
+| Pipeline | `run_entry_cup_stack.sh` runs setup, collection, ingest, verify, training, rollout and compare in one command; `--checkpoint NAME[,NAME...]|all` rolls out and compares each checkpoint independently |
 | GlowsAI | Experiment 1 baseline at `aaa5267`: 24/40 attempts saved, 11/50 rollout success. Experiment 2 at `31d0c66`: 84/160 attempts saved, 21/50 rollout success, 30,000 training steps. |
 | Experiment 2 | Complete on `exp/cup-stack-2`; 84/84 demos graded-valid, 160 attempts with 4 envs, 30,000 steps, 50 rollouts in 4 envs. See [results](experiments/experiment_02/results.md). |
-| Report | `report_draft.md` still empty; the pipeline writes a per-run summary to feed sections 2-4 |
+| Experiment 3 | Prepared on `exp/cup-stack-3`: 60,000 training steps on v2, checkpoints at 15,000/30,000/45,000/60,000, per-checkpoint and seed-43 rollouts. Not yet run. See [plan](experiments/experiment_03/plan.md). |
+| Report | `report_draft.md` is a 444-line draft from the Experiment 1 baseline (committed on `main` at `e157160`); it still needs Experiment 2/3 results integrated |
 
 Cup Stacking was ranked easiest by the 2026-12-06 analysis (shortest episodes, one grasp, two tracked
 objects) and confirmed by the team on 2026-12-12. The verification axis is Object Poses because the
