@@ -7,13 +7,16 @@ you have not, then this one.
 
 Audience: our own agents and our teammates' agents. Everything here is English.
 
-## 1. Current state (as of 2026-12-18)
+## 1. Current state (as of 2026-12-19)
 
-**Experiments 1 and 2 are complete on GlowsAI; Experiment 3 is prepared on `exp/cup-stack-3`.**
+**Experiments 1–3 are complete on GlowsAI; Experiment 4 is prepared on `exp/cup-stack-4`.**
 [Experiment 1](experiments/experiment_01/results.md) set the 22% baseline;
 [Experiment 2](experiments/experiment_02/results.md) raised rollout success to 21/50 (42%) with
-84 graded-valid demonstrations. [Experiment 3](experiments/experiment_03/plan.md) extends the same
-recipe to 60,000 updates with independent rollout and compare for every checkpoint. The team runs
+84 graded-valid demonstrations. [Experiment 3](experiments/experiment_03/results.md) trained
+60,000 updates and reached 23/50 (46%) on seed 42 and 22/50 (44%) on seed 43, showing the gain
+over 30,000 updates is small and pointing to start-cell data skew.
+[Experiment 4](experiments/experiment_04/plan.md) targets the weak blue top band with additional
+collection into `cup-stacking-entry-v3`, then retrains 30,000 updates. The team runs
 **Cup Stacking** (`HCIS-CupStacking-SingleArm-v0`, Entry Level) and verifies **Object Poses**
 (`my_specs/cup_stacking/object_pose.ttl`), with Image Augmentations checked as a secondary gate.
 
@@ -22,11 +25,12 @@ recipe to 60,000 updates with independent rollout and compare for every checkpoi
 | Task | **Decided**: Cup Stacking, Entry Level |
 | Verification axis | Object Poses is the report axis. The full pipeline checks both poses and lighting before training. |
 | Specs | Experiment 2 passed both specs: blue 4/4, pink 4/4, lighting 4/4. Experiment 1 passed lighting (4/4) and pink (4/4) but the blue cup reached only 3/4. |
-| Pipeline | `run_entry_cup_stack.sh` runs setup, collection, ingest, verify, training, rollout and compare in one command; `--checkpoint NAME[,NAME...]|all` rolls out and compares each checkpoint independently |
+| Pipeline | `run_entry_cup_stack.sh` runs setup, collection, ingest, verify, training, rollout and compare in one command; `--checkpoint NAME[,NAME...]|all` rolls out and compares each checkpoint independently; `--collect-profile`, `--copy-dataset-from`, `--extra-attempts` support targeted collection top-ups |
 | GlowsAI | Experiment 1 baseline at `aaa5267`: 24/40 attempts saved, 11/50 rollout success. Experiment 2 at `31d0c66`: 84/160 attempts saved, 21/50 rollout success, 30,000 training steps. |
 | Experiment 2 | Complete on `exp/cup-stack-2`; 84/84 demos graded-valid, 160 attempts with 4 envs, 30,000 steps, 50 rollouts in 4 envs. See [results](experiments/experiment_02/results.md). |
-| Experiment 3 | Prepared on `exp/cup-stack-3`: 60,000 training steps on v2, checkpoints at 15,000/30,000/45,000/60,000, per-checkpoint and seed-43 rollouts. Not yet run. See [plan](experiments/experiment_03/plan.md). |
-| Report | `report_draft.md` is a 444-line draft from the Experiment 1 baseline (committed on `main` at `e157160`); it still needs Experiment 2/3 results integrated |
+| Experiment 3 | Complete on `exp/cup-stack-3`; 60,000 training steps on v2, checkpoints 15k/30k/45k/60k, seed-42 sweep 0/38/12/46%, seed-43 final 44%. See [results](experiments/experiment_03/results.md). |
+| Experiment 4 | Prepared on `exp/cup-stack-4`: copy v2 to `cup-stacking-entry-v3`, targeted `top_left`/`top_right` blue-cup collection, retrain 30,000 steps, evaluate seed 42 + 43. Not yet run. See [plan](experiments/experiment_04/plan.md). |
+| Report | `report_draft.md` is a 444-line draft from the Experiment 1 baseline (committed on `main` at `e157160`); it still needs Experiment 2/3/4 results integrated |
 
 Cup Stacking was ranked easiest by the 2026-12-06 analysis (shortest episodes, one grasp, two tracked
 objects) and confirmed by the team on 2026-12-12. The verification axis is Object Poses because the
@@ -62,7 +66,9 @@ The submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NT
 | `experiments/experiment_02/pink_cup_coverage.png` | Pink-cup coverage and success by starting cell | Course comparison figure |
 | `experiments/experiment_02/lighting_coverage.png` | Light intensity and colour temperature coverage and success | Course comparison figure |
 | `experiments/experiment_02/train_config.json` | Copy of the training configuration for `exp02-diffusion-160` | From the final checkpoint |
-| [`experiments/experiment_03/plan.md`](experiments/experiment_03/plan.md) | Experiment 3 protocol: 60,000 steps, checkpoints 15k/30k/45k/60k, per-checkpoint and seed-43 rollouts, cost, criteria | Prepared on `exp/cup-stack-3`; not yet run |
+| [`experiments/experiment_03/plan.md`](experiments/experiment_03/plan.md) | Experiment 3 protocol: 60,000 steps, checkpoints 15k/30k/45k/60k, per-checkpoint and seed-43 rollouts, cost, criteria | Prepared on `exp/cup-stack-3`; run completed 2026-12-18 |
+| [`experiments/experiment_03/results.md`](experiments/experiment_03/results.md) | Experiment 3 results: 60,000 steps, checkpoint sweep, seed-43 check, per-cell failure analysis | Run `exp03-diffusion-60k`; 23/50 seed 42, 22/50 seed 43 |
+| [`experiments/experiment_04/plan.md`](experiments/experiment_04/plan.md) | Experiment 4 protocol: targeted blue top-band collection into v3, 30,000-update retrain, seed 42 + 43 evaluation | Prepared on `exp/cup-stack-4`; not yet run |
 | `tools/audit_cup_stack_demos.py` | CPU audit of each demonstration's final stack against the graded criterion (last-frame `object_position.*`) | Runs after `verify`, writes `audit.log`; `--strict` exits 1 on any invalid demo |
 | `submission_and_requirements.md` | Deadlines, GlowsAI credits, grading weights, zip structure | | |
 | `technical_report_format.md` | The seven mandatory report sections | |
@@ -257,8 +263,33 @@ section 5.4.3 and follows the same declaration rule as the task-config edit abov
 - All other course code matches upstream `60e3e6e`, including the shared damping and camera-refresh
   fixes. Keep the upstream version of `scripts/rollout.py` intact.
 
+### 6.2 Collection profiles (Experiment 4)
+
+`packages/simulator/src/simulator/tasks/cup_stacking/cup_stacking_env_cfg.py`
+
+Experiment 4 adds a collection-only profile switch read from the environment variable
+`CUP_STACKING_COLLECTION_PROFILE` when `CupStackingEnvCfg` is constructed. Values are `full`
+(default, blue cup ±0.1 m in x/y), `top_band` (blue y 0..0.1), `top_left` (blue x −0.1..0, y 0..0.1)
+and `top_right` (blue x 0..0.1, y 0..0.1). The pink cup ranges and lighting ranges are unchanged.
+Profiles are used only by `--stage collect` through `--collect-profile`; the graded rollout still
+uses the unmodified `eval/cup_stacking_eval.py` and its full ±0.1 m start box. All profiles lie
+inside that box, so targeted demonstrations remain comparable with the graded starts.
+
+- **Sign-off**: requested for Experiment 4 on branch `exp/cup-stack-4` (2026-12-19); human review
+  before merge. Reverting the profile lookup (or omitting the environment variable) restores the
+  full-range behavior.
+- Validation: `bash -n team_docs/run_entry_cup_stack.sh`; `--dry-run` collect commands show the
+  profile in the `env CUP_STACKING_COLLECTION_PROFILE=...` prefix; the first GPU pass is a 60-attempt
+  top-left probe before any larger run.
+
 ## 7. Changelog
 
+- **2026-12-19** — Experiment 3 completed and documented in
+  `experiments/experiment_03/results.md`: 60,000-step final checkpoint 23/50 (46%) seed 42 and
+  22/50 (44%) seed 43; checkpoint curve 0/38/12/46%; per-cell analysis showed blue top band 11/51
+  versus bottom band 34/49, motivating targeted collection. Branch `exp/cup-stack-4` adds
+  `--collect-profile` (`full|top_band|top_left|top_right`), `--copy-dataset-from`,
+  `--extra-attempts`, and the Experiment 4 plan; collection range profile declared in §6.2.
 - **2026-12-18** — Branch `exp/cup-stack-3` created from `main` (`e157160`, report draft) and
   merged with `exp/cup-stack-2` so Experiment 3 builds on Experiment 2. Extended
   `run_entry_cup_stack.sh` checkpoint handling: `--checkpoint` now accepts `NAME,NAME` or `all`,

@@ -102,6 +102,69 @@ Do not pass `--push` to the Experiment 3 train stage: its policy repo id would r
 `cup-stacking-entry-v2-diffusion` and overwrite Experiment 2's model. Upload the chosen checkpoint
 manually under a new name such as `Sunnyshineshow/cup-stacking-entry-v2-diffusion-60k`.
 
+**Experiment 4 command (`exp/cup-stack-4`, targeted collection into v3).** Experiment 3 plateaued
+at 44–46%; the blue top band of its final model scored 11/51 (22%) versus 34/49 (69%) for the
+bottom band. Experiment 4 copies v2 to `cup-stacking-entry-v3`, adds demos concentrated in the
+top band with `--collect-profile top_left|top_right`, then retrains 30,000 steps. Use a new seed on
+each resume pass; `--extra-attempts` means additional attempts beyond the dataset's current saved
+episode count. All commands below assume the repo-root `.env` sets `HF_USER=Sunnyshineshow` and
+`HF_TOKEN` (otherwise the pipeline falls back to `poeyjeong`). Full protocol:
+`team_docs/experiments/experiment_04/plan.md`.
+
+```bash
+# Probe top-left after copying v2; check LT yield before more collection
+HF_USER=Sunnyshineshow bash team_docs/run_entry_cup_stack.sh \
+  --stage collect --dataset-name cup-stacking-entry-v3 \
+  --copy-dataset-from cup-stacking-entry-v2 \
+  --collect-profile top_left --resume --extra-attempts 60 \
+  --collect-num-envs 4 --collect-seed 201 \
+  --run-name exp04-collect-left-probe
+
+# Top up top-left if LT has fewer than ~20 valid demos
+HF_USER=Sunnyshineshow bash team_docs/run_entry_cup_stack.sh \
+  --stage collect --dataset-name cup-stacking-entry-v3 \
+  --collect-profile top_left --resume --extra-attempts 120 \
+  --collect-num-envs 4 --collect-seed 202 \
+  --run-name exp04-collect-left
+
+# Add upper-right demos; do not pass --copy-dataset-from again
+HF_USER=Sunnyshineshow bash team_docs/run_entry_cup_stack.sh \
+  --stage collect --dataset-name cup-stacking-entry-v3 \
+  --collect-profile top_right --resume --extra-attempts 80 \
+  --collect-num-envs 4 --collect-seed 203 \
+  --run-name exp04-collect-right
+
+HF_USER=Sunnyshineshow bash team_docs/run_entry_cup_stack.sh \
+  --stage verify --dataset-name cup-stacking-entry-v3 \
+  --run-name exp04-diffusion-v3
+
+HF_USER=Sunnyshineshow bash team_docs/run_entry_cup_stack.sh \
+  --stage train --dataset-name cup-stacking-entry-v3 \
+  --run-name exp04-diffusion-v3 --policy diffusion \
+  --steps 30000 --batch 8 --steps-eval --train-seed 1000 --no-wandb
+
+bash team_docs/run_entry_cup_stack.sh \
+  --stage rollout --dataset-name cup-stacking-entry-v3 --run-name exp04-diffusion-v3 \
+  --rollout-num-envs 4 --eval-rounds 50 --seed 42 --checkpoint 030000
+bash team_docs/run_entry_cup_stack.sh \
+  --stage compare --dataset-name cup-stacking-entry-v3 --run-name exp04-diffusion-v3 \
+  --seed 42 --checkpoint 030000
+
+bash team_docs/run_entry_cup_stack.sh \
+  --stage rollout --dataset-name cup-stacking-entry-v3 --run-name exp04-diffusion-v3 \
+  --rollout-num-envs 4 --eval-rounds 50 --seed 43 --checkpoint 030000
+bash team_docs/run_entry_cup_stack.sh \
+  --stage compare --dataset-name cup-stacking-entry-v3 --run-name exp04-diffusion-v3 \
+  --seed 43 --checkpoint 030000
+```
+
+`--copy-dataset-from` requires `--resume` and a fresh `--dataset-name`; it copies the source
+dataset and leaves v2 untouched. `--collect-profile` accepts `full` (default), `top_band`,
+`top_left`, or `top_right` and affects only collection; rollout still uses `eval/` unchanged.
+`--extra-attempts N` requires `--resume`, cannot be combined with `--episodes`, and sets
+`--num_demos` to the current `total_episodes` plus N (distinct `--collect-seed` values per pass).
+Both top-band profiles remain inside the eval's ±0.1 m jitter box.
+
 **Checkpoint rollouts.** `--checkpoint` accepts one name (`015000`), a comma list
 (`015000,060000`) or `all`. Each (checkpoint, seed) pair writes its own stage log
 `outputs/entry_cup_stack/<run>/rollout_<checkpoint>_seed<seed>.log`, adds a row to
@@ -112,7 +175,7 @@ rollout log from `rollout_logs.tsv` and writes `compare_<checkpoint>_seed<seed>.
 checkpoint's `pretrained_model` directory exists before launching Isaac Sim and names the missing
 path if it does not.
 
-Useful single-stage overrides: `--stage preflight|setup|collect|verify|train|rollout|compare|all`, `--skip-setup`, `--episodes N`, `--steps N`, `--eval-rounds N`, `--policy diffusion|act`, `--seed N`, `--collect-seed N`, `--train-seed N`, `--collect-num-envs N`, `--rollout-num-envs N`, `--checkpoint NAME[,NAME...]|all`, `--batch N`, `--steps-eval`, `--dataset-name NAME`, `--resume`, `--run-name <name>`, `--no-wandb`, `--continue-on-verify-fail`. A standalone `--stage rollout` or `--stage compare` needs `--run-name` of an existing training run; `--stage compare` reads the matching `rollout_logs.tsv` row, falls back to `ROLLOUT_LOG=<path>` or a prior rollout log in the same run directory.
+Useful single-stage overrides: `--stage preflight|setup|collect|verify|train|rollout|compare|all`, `--skip-setup`, `--episodes N`, `--steps N`, `--eval-rounds N`, `--policy diffusion|act`, `--seed N`, `--collect-seed N`, `--train-seed N`, `--collect-num-envs N`, `--rollout-num-envs N`, `--collect-profile full|top_band|top_left|top_right`, `--copy-dataset-from NAME`, `--extra-attempts N`, `--checkpoint NAME[,NAME...]|all`, `--batch N`, `--steps-eval`, `--dataset-name NAME`, `--resume`, `--run-name <name>`, `--no-wandb`, `--continue-on-verify-fail`. A standalone `--stage rollout` or `--stage compare` needs `--run-name` of an existing training run; `--stage compare` reads the matching `rollout_logs.tsv` row, falls back to `ROLLOUT_LOG=<path>` or a prior rollout log in the same run directory.
 
 ## 4. Stage Table
 

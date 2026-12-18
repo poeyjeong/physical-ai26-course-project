@@ -1,4 +1,5 @@
 import math
+import os
 
 import isaaclab.sim as sim_utils
 import torch
@@ -27,6 +28,18 @@ from simulator.tasks.template.single_arm_franka_cfg import (
 )
 
 KITCHEN_OBJECTS_ROOT = ASSETS_ROOT / "scenes" / "kitchen" / "objects"
+
+# Collection-side profiles for Experiment 4 (course spec section 5.4.3, declared in
+# team_docs/AGENTS.md section 6). Each value is (blue-cup offset x range, blue-cup offset y range) in
+# metres relative to the fixed spawn centre (8.90, 6.48); the pink cup stays on its full +-0.1 m box.
+# Every profile still lies inside the graded evaluation's +-0.1 m box, so rollout with eval/ is
+# directly comparable. The simulator reads CUP_STACKING_COLLECTION_PROFILE at config construction.
+_COLLECTION_PROFILE_RANGES: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
+    "full": ((-0.1, 0.1), (-0.1, 0.1)),
+    "top_band": ((-0.1, 0.1), (0.0, 0.1)),
+    "top_left": ((-0.1, 0.0), (0.0, 0.1)),
+    "top_right": ((0.0, 0.1), (0.0, 0.1)),
+}
 
 
 @configclass
@@ -155,18 +168,34 @@ class CupStackingEnvCfg(SingleArmFrankaTaskEnvCfg):
 
         parse_usd_and_create_subassets(KITCHEN_USD_PATH, self)
 
+        collection_profile = os.environ.get("CUP_STACKING_COLLECTION_PROFILE", "full").strip().lower() or "full"
+        if collection_profile not in _COLLECTION_PROFILE_RANGES:
+            raise ValueError(
+                f"Unknown CUP_STACKING_COLLECTION_PROFILE={collection_profile!r}; "
+                f"expected one of {sorted(_COLLECTION_PROFILE_RANGES)}"
+            )
+        blue_x_range, blue_y_range = _COLLECTION_PROFILE_RANGES[collection_profile]
+        print(
+            f"[cup_stacking] collection profile={collection_profile} "
+            f"blue_cup offset ranges x={blue_x_range} y={blue_y_range}",
+            flush=True,
+        )
+
         domain_randomization(
             self,
             random_options=[
                 # Collection-side change (course spec section 5.4.3, declared in team_docs/AGENTS.md):
                 # both cups jitter over +-0.1 m in x and y, the box eval/cup_stacking_eval.py randomizes,
                 # so the recorded coverage and the graded rollout share one start distribution.
-                # Resample when the cups land closer than 11 cm (they would overlap).
+                # Experiment 4 (2026-12-19): the blue cup can use a narrower targeted profile
+                # (top_band, top_left, top_right) to add demonstrations in the weak top-band cells;
+                # pink_cup and lighting stay on the full graded box. Resample when the cups land
+                # closer than 11 cm (they would overlap).
                 randomize_objects_apart(
                     pose_ranges={
                         "blue_cup": {
-                            "x": (-0.1, 0.1),
-                            "y": (-0.1, 0.1),
+                            "x": blue_x_range,
+                            "y": blue_y_range,
                             "z": (0.0, 0.0),
                         },
                         "pink_cup": {

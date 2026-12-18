@@ -33,6 +33,10 @@ STEPS_EVAL=0
 COLLECT_NUM_ENVS=1
 ROLLOUT_NUM_ENVS=1
 COLLECT_SEED=""
+COLLECT_PROFILE="full"
+COPY_DATASET_FROM=""
+EXTRA_ATTEMPTS=0
+EPISODES_EXPLICIT=0
 TRAIN_SEED=1000
 CHECKPOINT="last"
 
@@ -59,6 +63,13 @@ Options:
                             existing dataset (--episodes then counts the total
                             episodes the dataset should hold, existing included)
   --episodes N              Collection attempts passed to --num_demos (default: 40)
+  --collect-profile NAME    Blue-cup collection range: full, top_band, top_left,
+                            top_right (default: full; collection-side range only)
+  --copy-dataset-from NAME  With --resume and a new --dataset-name, copy
+                            datasets/<hf_user>/NAME to the target dataset first
+  --extra-attempts N        With --resume, run N additional attempts after the
+                            current saved episode count (do not combine with
+                            --episodes)
   --eval-rounds N           Rollout evaluation episodes, must be > 0 (default: 50)
   --steps N                 Training optimization steps (default: 20000)
   --steps-eval              Save intermediate checkpoints every max(1, steps/4) steps
@@ -143,6 +154,23 @@ parse_args() {
                 require_arg "$1" "$#"
                 require_positive_int "$1" "$2"
                 EPISODES="$2"
+                EPISODES_EXPLICIT=1
+                shift 2
+                ;;
+            --collect-profile)
+                require_arg "$1" "$#"
+                COLLECT_PROFILE="$2"
+                shift 2
+                ;;
+            --copy-dataset-from)
+                require_arg "$1" "$#"
+                COPY_DATASET_FROM="$2"
+                shift 2
+                ;;
+            --extra-attempts)
+                require_arg "$1" "$#"
+                require_positive_int "$1" "$2"
+                EXTRA_ATTEMPTS="$2"
                 shift 2
                 ;;
             --eval-rounds)
@@ -269,14 +297,48 @@ parse_args() {
         COLLECT_SEED="$SEED"
     fi
 
+    case "$COLLECT_PROFILE" in
+        full|top_band|top_left|top_right)
+            ;;
+        *)
+            log_error "Unknown collect profile: ${COLLECT_PROFILE} (expected: full, top_band, top_left, top_right)."
+            usage >&2
+            exit 2
+            ;;
+    esac
+
+    if [[ -n "$COPY_DATASET_FROM" && "$RESUME" -ne 1 ]]; then
+        log_error "Option --copy-dataset-from requires --resume."
+        exit 2
+    fi
+    if [[ "$EXTRA_ATTEMPTS" -gt 0 ]]; then
+        if [[ "$RESUME" -ne 1 ]]; then
+            log_error "Option --extra-attempts requires --resume."
+            exit 2
+        fi
+        if [[ "$EPISODES_EXPLICIT" -eq 1 ]]; then
+            log_error "Option --extra-attempts cannot be combined with --episodes."
+            exit 2
+        fi
+    fi
+
     if [[ "$SMOKE" -eq 1 ]]; then
         if [[ "$PUSH" -eq 1 ]]; then
             log_error "Option --push cannot be used with --smoke (smoke artifacts must not be uploaded to the Hub)."
             exit 2
         fi
+        if [[ -n "$COPY_DATASET_FROM" || "$EXTRA_ATTEMPTS" -gt 0 ]]; then
+            log_error "Options --copy-dataset-from and --extra-attempts cannot be used with --smoke."
+            exit 2
+        fi
         DATASET_NAME="${DATASET_NAME}-smoke"
         POLICY_NAME="${DATASET_NAME}-${POLICY}"
         CONTINUE_ON_VERIFY_FAIL=1
+    fi
+
+    if [[ -n "$COPY_DATASET_FROM" && "$COPY_DATASET_FROM" == "$DATASET_NAME" ]]; then
+        log_error "Option --copy-dataset-from must name a dataset different from --dataset-name."
+        exit 2
     fi
 }
 
@@ -534,6 +596,10 @@ summarize_verify_log() {
 }
 
 print_resolved_settings() {
+    local episodes_display="${EPISODES}"
+    if [[ "$EXTRA_ATTEMPTS" -gt 0 ]]; then
+        episodes_display="current_episodes + ${EXTRA_ATTEMPTS} (resolved in collect)"
+    fi
     cat <<EOF
 ============================================================
 Entry-Level Cup Stacking Pipeline — Resolved Settings
@@ -544,7 +610,10 @@ Entry-Level Cup Stacking Pipeline — Resolved Settings
   Dataset      : ${HF_USER}/${DATASET_NAME} (datasets/${HF_USER}/${DATASET_NAME})
   Resume       : ${RESUME}
   Policy       : ${POLICY} (${HF_USER}/${POLICY_NAME})
-  Episodes     : ${EPISODES}
+  Episodes     : ${episodes_display}
+  Collect profile : ${COLLECT_PROFILE}
+  Copy dataset from : ${COPY_DATASET_FROM:-none}
+  Extra attempts : ${EXTRA_ATTEMPTS}
   Steps        : ${STEPS}
   Batch size   : ${BATCH}
   Eval rounds  : ${EVAL_ROUNDS}
@@ -674,9 +743,76 @@ stage_collect() {
     init_stage_log "collect"
 
     local dataset_dir="datasets/${HF_USER}/${DATASET_NAME}"
+    local info_json="${dataset_dir}/meta/info.json"
+
+    if [[ -n "$COPY_DATASET_FROM" ]]; then
+        local source_dir="datasets/${HF_USER}/${COPY_DATASET_FROM}"
+        if [[ "$COPY_DATASET_FROM" == "$DATASET_NAME" ]]; then
+            log_error "Option --copy-dataset-from must name a dataset different from --dataset-name."
+            record_stage "collect" "guard copy source differs" 1
+            return 1
+        fi
+        if [[ -d "$dataset_dir" ]] && [[ -n "$(find "$dataset_dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
+            log_error "Target dataset directory ${dataset_dir} already exists and is non-empty."
+            if [[ "$DRY_RUN" -eq 0 ]]; then
+                log_error "Choose a fresh --dataset-name or remove ${dataset_dir} before using --copy-dataset-from."
+                record_stage "collect" "guard target ${dataset_dir} absent" 1
+                return 1
+            fi
+            log_warn "Dry run: continuing to print the copy/collect commands despite the existing target."
+        fi
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+            printf '[DRY-RUN][collect] mkdir -p %s && cp -a %s/. %s/\n' "$dataset_dir" "$source_dir" "$dataset_dir"
+            if [[ ! -f "${source_dir}/meta/info.json" ]]; then
+                log_warn "Dry run: source dataset metadata not found at ${source_dir}/meta/info.json; a real run would stop."
+            fi
+        else
+            if [[ ! -f "${source_dir}/meta/info.json" ]]; then
+                log_error "Source dataset not found or incomplete: ${source_dir}/meta/info.json"
+                record_stage "collect" "guard source ${source_dir} exists" 1
+                return 1
+            fi
+            if ! mkdir -p "$dataset_dir" || ! cp -a "${source_dir}/." "$dataset_dir/"; then
+                log_error "Failed to copy source dataset ${source_dir} to ${dataset_dir}."
+                record_stage "collect" "copy source dataset" 1
+                return 1
+            fi
+            log_info "Copied source dataset ${source_dir} to ${dataset_dir} for targeted top-up."
+        fi
+    fi
+
+    if [[ "$EXTRA_ATTEMPTS" -gt 0 ]]; then
+        if [[ -f "$info_json" ]]; then
+            local py_bin=".venv/bin/python"
+            if [[ ! -x "$py_bin" ]]; then
+                py_bin="python3"
+            fi
+            local current_episodes=""
+            if ! current_episodes="$("$py_bin" -c 'import json, sys; d = json.load(open(sys.argv[1])); e = d.get("total_episodes"); print(e if isinstance(e, int) and not isinstance(e, bool) and e > 0 else -1)' "$info_json")"; then
+                log_error "Failed to read total_episodes from ${info_json}."
+                record_stage "collect" "resolve extra attempts" 1
+                return 1
+            fi
+            if [[ ! "$current_episodes" =~ ^[0-9]+$ ]]; then
+                log_error "Invalid or missing total_episodes in ${info_json}."
+                record_stage "collect" "resolve extra attempts" 1
+                return 1
+            fi
+            EPISODES=$((current_episodes + EXTRA_ATTEMPTS))
+            log_info "Extra attempts: ${EXTRA_ATTEMPTS} after ${current_episodes} existing episodes -> --num_demos ${EPISODES}"
+        elif [[ "$DRY_RUN" -eq 1 ]]; then
+            log_warn "Dry run: ${info_json} is absent, so --num_demos is a placeholder for current_episodes + ${EXTRA_ATTEMPTS}."
+            EPISODES="<current_episodes+${EXTRA_ATTEMPTS}>"
+        else
+            log_error "Cannot resolve --extra-attempts: ${info_json} not found. Copy or collect the base dataset first."
+            record_stage "collect" "resolve extra attempts" 1
+            return 1
+        fi
+    fi
+
     if [[ "$RESUME" -eq 0 && -d "$dataset_dir" ]] && [[ -n "$(find "$dataset_dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
         log_error "Dataset directory ${dataset_dir} already exists and is non-empty."
-        log_error "Pass --resume to add episodes (--episodes then counts the total the dataset should hold, existing episodes included) or --dataset-name <new-name> for a fresh dataset."
+        log_error "Pass --resume to add episodes (--episodes then counts the total the dataset should hold, existing episodes included), use --copy-dataset-from <source> --resume --extra-attempts N for a targeted top-up, or pass --dataset-name <new-name> for a fresh dataset."
         if [[ "$DRY_RUN" -eq 0 ]]; then
             record_stage "collect" "guard ${dataset_dir} absent" 1
             return 1
@@ -684,8 +820,9 @@ stage_collect() {
         log_warn "Dry run: continuing to print the collect command despite the existing dataset."
     fi
 
+    log_info "Collection profile: ${COLLECT_PROFILE}"
     local -a gen_cmd=(
-        python scripts/datagen/generate.py
+        env CUP_STACKING_COLLECTION_PROFILE="${COLLECT_PROFILE}" python scripts/datagen/generate.py
         --task "$TASK" --num_demos "$EPISODES" --num_envs "$COLLECT_NUM_ENVS" --seed "$COLLECT_SEED"
         --device cuda --headless --enable_cameras
         --record --use_lerobot_recorder
@@ -699,7 +836,6 @@ stage_collect() {
         return 1
     fi
 
-    local info_json="datasets/${HF_USER}/${DATASET_NAME}/meta/info.json"
     local info_py='import json, sys; d = json.load(open(sys.argv[1])); eps = d.get("total_episodes"); print("total_episodes=%s total_frames=%s fps=%s" % (eps, d.get("total_frames"), d.get("fps"))); sys.exit(0 if isinstance(eps, int) and not isinstance(eps, bool) and eps > 0 else 2)'
     if [[ "$DRY_RUN" -eq 1 ]]; then
         run collect .venv/bin/python -c "$info_py" "$info_json"
@@ -1164,6 +1300,9 @@ PY
 | Resume | ${bt}${RESUME}${bt} |
 | Policy | ${bt}${POLICY}${bt} (${bt}${HF_USER}/${POLICY_NAME}${bt}) |
 | Episodes (attempts) | ${bt}${EPISODES}${bt} |
+| Collect profile | ${bt}${COLLECT_PROFILE}${bt} |
+| Copy dataset from | ${bt}${COPY_DATASET_FROM:-none}${bt} |
+| Extra attempts | ${bt}${EXTRA_ATTEMPTS}${bt} |
 | Training steps | ${bt}${STEPS}${bt} |
 | Batch size | ${bt}${BATCH}${bt} |
 | Eval rounds | ${bt}${EVAL_ROUNDS}${bt} |

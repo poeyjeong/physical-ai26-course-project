@@ -1,6 +1,6 @@
 # Experiment 3 · Cup Stacking, longer training with per-checkpoint rollout
 
-**Branch:** `exp/cup-stack-3` (from `main` @ `e157160` with Experiment 2 code merged) · Prepared 2026-12-18 · Not yet run.
+**Branch:** `exp/cup-stack-3` (from `main` @ `e157160` with Experiment 2 code merged) · Prepared 2026-12-18 · **Run completed 2026-12-18; see [`results.md`](results.md).**
 
 Experiment 2 reached **21/50 rollout success (42%)** with a 30,000-update Diffusion Policy on
 `cup-stacking-entry-v2`. Its checkpoint sweep found 0/50 at 7,500, 15,000 and 22,500 updates and
