@@ -52,6 +52,14 @@ the number of demonstrations available in each start cell, and the weakest cell 
 training demonstrations. This motivates Experiment 4: targeted data collection into a new
 `cup-stacking-entry-v3` dataset, followed by one 30,000-update retrain.
 
+## Saved artifacts
+
+- [Training loss](training_loss.png)
+- [Blue-cup coverage](blue_cup_coverage.png)
+- [Pink-cup coverage](pink_cup_coverage.png)
+- [Lighting coverage](lighting_coverage.png)
+- [Training config](train_config.json)
+
 ## Artifacts
 
 - Rollout logs: `outputs/rollout/20261218-114003.jsonl` (`015000` seed 42),
@@ -62,3 +70,4 @@ training demonstrations. This motivates Experiment 4: targeted data collection i
 - Run logs: `outputs/entry_cup_stack/exp03-diffusion-60k/summary.md`,
   `rollout_logs.tsv`, `compare_results.tsv`, `train.log`, `verify.log`, `audit.log`.
 - Model checkpoints: `outputs/train/exp03-diffusion-60k/checkpoints/{015000,030000,045000,060000}`.
+- VNC rollout screenshot: [rollout_vnc_seed42.png](rollout_vnc_seed42.png) and cropped viewport [rollout_vnc_seed42_viewport.png](rollout_vnc_seed42_viewport.png) from a non-headless 060000 run, seed 42, 2 episodes both succeeded (`outputs/rollout/20261219-014819.jsonl` on the instance).
