@@ -9,14 +9,16 @@ Audience: our own agents and our teammates' agents. Everything here is English.
 
 ## 1. Current state (as of 2026-12-19)
 
-**Experiments 1–3 are complete on GlowsAI; Experiment 4 is prepared on `exp/cup-stack-4`.**
+**Experiments 1–4 are complete on GlowsAI; Experiment 4 is a negative result.**
 [Experiment 1](experiments/experiment_01/results.md) set the 22% baseline;
 [Experiment 2](experiments/experiment_02/results.md) raised rollout success to 21/50 (42%) with
 84 graded-valid demonstrations. [Experiment 3](experiments/experiment_03/results.md) trained
 60,000 updates and reached 23/50 (46%) on seed 42 and 22/50 (44%) on seed 43, showing the gain
 over 30,000 updates is small and pointing to start-cell data skew.
-[Experiment 4](experiments/experiment_04/plan.md) targets the weak blue top band with additional
-collection into `cup-stacking-entry-v3`, then retrains 30,000 updates. The team runs
+[Experiment 4](experiments/experiment_04/results.md) added targeted top-band demos into
+`cup-stacking-entry-v3` (125 episodes) and retrained 30,000 updates; it reached 20/50 (40%) seed 42 and
+19/50 (38%) seed 43, so the targeted data did not improve accuracy. Experiment 3's 60k checkpoint
+remains the best measured model (23/50 seed 42, 22/50 seed 43). The team runs
 **Cup Stacking** (`HCIS-CupStacking-SingleArm-v0`, Entry Level) and verifies **Object Poses**
 (`my_specs/cup_stacking/object_pose.ttl`), with Image Augmentations checked as a secondary gate.
 
@@ -29,7 +31,7 @@ collection into `cup-stacking-entry-v3`, then retrains 30,000 updates. The team 
 | GlowsAI | Experiment 1 baseline at `aaa5267`: 24/40 attempts saved, 11/50 rollout success. Experiment 2 at `31d0c66`: 84/160 attempts saved, 21/50 rollout success, 30,000 training steps. |
 | Experiment 2 | Complete on `exp/cup-stack-2`; 84/84 demos graded-valid, 160 attempts with 4 envs, 30,000 steps, 50 rollouts in 4 envs. See [results](experiments/experiment_02/results.md). |
 | Experiment 3 | Complete on `exp/cup-stack-3`; 60,000 training steps on v2, checkpoints 15k/30k/45k/60k, seed-42 sweep 0/38/12/46%, seed-43 final 44%. See [results](experiments/experiment_03/results.md). |
-| Experiment 4 | Prepared on `exp/cup-stack-4`: copy v2 to `cup-stacking-entry-v3`, targeted `top_left`/`top_right` blue-cup collection, retrain 30,000 steps, evaluate seed 42 + 43. Not yet run. See [plan](experiments/experiment_04/plan.md). |
+| Experiment 4 | Complete on `exp/cup-stack-4`; v3 125 demos, 30,000-step retrain, 20/50 seed 42 and 19/50 seed 43. See [results](experiments/experiment_04/results.md). |
 | Report | `report_draft.md` is a 444-line draft from the Experiment 1 baseline (committed on `main` at `e157160`); it still needs Experiment 2/3/4 results integrated |
 
 Cup Stacking was ranked easiest by the 2026-12-06 analysis (shortest episodes, one grasp, two tracked
@@ -68,7 +70,8 @@ The submission is the NTHU Entry Level only, due 21 December, 12:00 noon, via NT
 | `experiments/experiment_02/train_config.json` | Copy of the training configuration for `exp02-diffusion-160` | From the final checkpoint |
 | [`experiments/experiment_03/plan.md`](experiments/experiment_03/plan.md) | Experiment 3 protocol: 60,000 steps, checkpoints 15k/30k/45k/60k, per-checkpoint and seed-43 rollouts, cost, criteria | Prepared on `exp/cup-stack-3`; run completed 2026-12-18 |
 | [`experiments/experiment_03/results.md`](experiments/experiment_03/results.md) | Experiment 3 results: 60,000 steps, checkpoint sweep, seed-43 check, per-cell failure analysis | Run `exp03-diffusion-60k`; 23/50 seed 42, 22/50 seed 43 |
-| [`experiments/experiment_04/plan.md`](experiments/experiment_04/plan.md) | Experiment 4 protocol: targeted blue top-band collection into v3, 30,000-update retrain, seed 42 + 43 evaluation | Prepared on `exp/cup-stack-4`; not yet run |
+| [`experiments/experiment_04/plan.md`](experiments/experiment_04/plan.md) | Experiment 4 protocol: targeted blue top-band collection into v3, 30,000-update retrain, seed 42 + 43 evaluation | Prepared on `exp/cup-stack-4`; run completed 2026-12-19 |
+| [`experiments/experiment_04/results.md`](experiments/experiment_04/results.md) | Experiment 4 results: v3 125 episodes, 30,000-step model, per-cell and comparison with Experiment 3 | Run `exp04-diffusion-v3`; 20/50 seed 42, 19/50 seed 43; negative result |
 | `tools/audit_cup_stack_demos.py` | CPU audit of each demonstration's final stack against the graded criterion (last-frame `object_position.*`) | Runs after `verify`, writes `audit.log`; `--strict` exits 1 on any invalid demo |
 | `submission_and_requirements.md` | Deadlines, GlowsAI credits, grading weights, zip structure | | |
 | `technical_report_format.md` | The seven mandatory report sections | |
@@ -284,6 +287,11 @@ inside that box, so targeted demonstrations remain comparable with the graded st
 
 ## 7. Changelog
 
+- **2026-12-19** — Experiment 4 completed: v3 built from v2 plus 17 top-left and 24 top-right
+  demos (125 episodes, 74,375 frames, all graded-valid); 30,000-step retrain finished in 1 h 15 min
+  (loss 0.004) and scored 20/50 (40%) seed 42 and 19/50 (38%) seed 43, below Experiment 3's 45/100
+  pooled; top band stayed at 20%. Documented in `experiments/experiment_04/results.md`; Experiment
+  3's 60k checkpoint remains the best model.
 - **2026-12-19** — Experiment 3 completed and documented in
   `experiments/experiment_03/results.md`: 60,000-step final checkpoint 23/50 (46%) seed 42 and
   22/50 (44%) seed 43; checkpoint curve 0/38/12/46%; per-cell analysis showed blue top band 11/51
