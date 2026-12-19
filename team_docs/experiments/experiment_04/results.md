@@ -65,6 +65,14 @@ For the report, Experiment 3's 60,000-step checkpoint remains the best measured 
 42, 22/50 seed 43). If there is time, the clean follow-up is a 45,000- or 60,000-step run on v3 to
 separate under-training from data composition; otherwise freeze and report the negative result.
 
+## Saved artifacts
+
+- [Training loss](training_loss.png)
+- [Blue-cup coverage](blue_cup_coverage.png)
+- [Pink-cup coverage](pink_cup_coverage.png)
+- [Lighting coverage](lighting_coverage.png)
+- [Training config](train_config.json)
+
 ## Artifacts
 
 - Rollout logs: `outputs/rollout/20261218-200405.jsonl` (seed 42),
